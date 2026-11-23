@@ -207,26 +207,6 @@ pub enum OperationStage {
     Executing,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[allow(dead_code)]
-pub struct OperationStatus {
-    pub plan_id: String,
-    pub stage: OperationStage,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[allow(dead_code)]
-pub struct OperationLog {
-    pub plan_id: String,
-    pub line: String,
-}
-
-#[allow(dead_code)]
-pub const OPERATION_STATUS_EVENT: &str = "operation-status";
-
-#[allow(dead_code)]
-pub const OPERATION_LOG_EVENT: &str = "operation-log";
-
 #[derive(Default, Clone)]
 pub struct PlanStore {
     inner: Arc<std::sync::Mutex<HashMap<String, StoredPlan>>>,
