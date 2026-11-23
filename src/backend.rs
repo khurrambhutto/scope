@@ -11,8 +11,8 @@ mod scan_cache;
 
 use crate::domain::disk_usage::{self, ScanOptions, ScanProgress};
 use crate::domain::operations::{
-    uninstall, update, Operation, OperationPlan, OperationResult, OperationStage, OperationTarget,
-    PlanStore,
+    now_ms, uninstall, update, Operation, OperationPlan, OperationResult, OperationStage,
+    OperationTarget, PlanStore,
 };
 use crate::domain::package::InstalledPackage;
 use crate::domain::scanner::{scan_all_with_inventory, ScanAvailability};
@@ -110,13 +110,6 @@ pub fn spawn_open_folder(path: PathBuf) {
             .stderr(Stdio::null())
             .status();
     });
-}
-
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
 }
 
 pub fn read_cache() -> Option<Scan> {
@@ -255,7 +248,7 @@ async fn install_preview(pkg: &InstalledPackage) -> anyhow::Result<OperationPlan
         protected: false,
         protection_reason: None,
         steps: install_steps(&install),
-        created_at_ms: crate::domain::operations::now_ms(),
+        created_at_ms: now_ms(),
         apt_transaction_fingerprint: None,
         snap_details: None,
         cleanup: Default::default(),
