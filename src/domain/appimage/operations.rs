@@ -82,10 +82,10 @@ pub async fn uninstall(
 ) -> OperationResult {
     let roots = match Roots::current() {
         Ok(roots) => roots,
-        Err(error) => return failed(error.to_string()),
+        Err(error) => return OperationResult::failed(error.to_string()),
     };
     if let Err(error) = managed::verify(&roots, installation) {
-        return failed(error.to_string());
+        return OperationResult::failed(error.to_string());
     }
     let fresh = if app_data.is_empty() {
         Vec::new()
@@ -96,7 +96,7 @@ pub async fn uninstall(
             .unwrap_or_default()
     };
     if let Err(error) = managed::verify(&roots, installation) {
-        return failed(error.to_string());
+        return OperationResult::failed(error.to_string());
     }
     let result = super::uninstall_cleanup::remove(
         installation,
@@ -125,7 +125,7 @@ pub async fn update(
             exit_code: Some(0),
             warnings: Vec::new(),
         },
-        Err(error) => failed(error.to_string()),
+        Err(error) => OperationResult::failed(error.to_string()),
     }
 }
 
@@ -200,17 +200,6 @@ async fn update_inner(
         Some(version) => format!("{} was updated to {version}", meta.name),
         None => format!("{} was updated", meta.name),
     })
-}
-
-fn failed(message: impl Into<String>) -> OperationResult {
-    OperationResult {
-        cleanup: Vec::new(),
-        success: false,
-        message: message.into(),
-        logs: String::new(),
-        exit_code: None,
-        warnings: Vec::new(),
-    }
 }
 
 #[cfg(test)]

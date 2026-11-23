@@ -200,6 +200,19 @@ pub struct OperationResult {
     pub warnings: Vec<String>,
 }
 
+impl OperationResult {
+    pub fn failed(message: impl Into<String>) -> Self {
+        Self {
+            cleanup: Vec::new(),
+            success: false,
+            message: message.into(),
+            logs: String::new(),
+            exit_code: None,
+            warnings: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum OperationStage {

@@ -236,11 +236,11 @@ pub async fn uninstall(
     let acknowledged = match crate::domain::app_data::extracted_process_review(review, installation)
     {
         Ok(acknowledged) => acknowledged,
-        Err(error) => return failed(error.to_string()),
+        Err(error) => return OperationResult::failed(error.to_string()),
     };
     let roots = match Roots::current() {
         Ok(roots) => roots,
-        Err(error) => return failed(error.to_string()),
+        Err(error) => return OperationResult::failed(error.to_string()),
     };
     remove(
         &roots,
@@ -280,7 +280,7 @@ where
     Fut: Future<Output = Result<()>>,
 {
     if let Err(error) = verify_with_roots(roots, installation) {
-        return failed(error.to_string());
+        return OperationResult::failed(error.to_string());
     }
     if let Err(error) = crate::domain::app_data::processes::check_extracted(
         installation,
@@ -288,17 +288,16 @@ where
         &roots.processes,
         acknowledged,
     ) {
-        return failed(error.to_string());
+        return OperationResult::failed(error.to_string());
     }
     if let Err(error) = trash(installation.root.clone()).await {
-        return failed(format!(
+        return OperationResult::failed(format!(
             "Could not move the extracted app to Trash: {error}"
         ));
     }
     if !is_missing(&installation.root) {
-        return failed(
-            "The installation path remains or cannot be verified after Trash; cleanup stopped."
-                .into(),
+        return OperationResult::failed(
+            "The installation path remains or cannot be verified after Trash; cleanup stopped.",
         );
     }
     let mut warnings = Vec::new();
@@ -337,17 +336,6 @@ where
         logs: String::new(),
         exit_code: Some(0),
         warnings,
-        cleanup: Vec::new(),
-    }
-}
-
-fn failed(message: String) -> OperationResult {
-    OperationResult {
-        success: false,
-        message,
-        logs: String::new(),
-        exit_code: None,
-        warnings: Vec::new(),
         cleanup: Vec::new(),
     }
 }

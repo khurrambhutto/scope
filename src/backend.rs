@@ -154,17 +154,6 @@ pub enum OpMsg {
     Done(OperationResult),
 }
 
-fn failed(message: impl Into<String>) -> OperationResult {
-    OperationResult {
-        cleanup: Vec::new(),
-        warnings: Vec::new(),
-        success: false,
-        message: message.into(),
-        logs: String::new(),
-        exit_code: None,
-    }
-}
-
 pub fn spawn_preview(
     plans: PlanStore,
     kind: OpKind,
@@ -292,7 +281,7 @@ pub fn spawn_apply(
     std::thread::spawn(move || {
         block_on(async move {
             let Some(mut plan) = plans.take(&plan_id) else {
-                let _ = tx.unbounded_send(OpMsg::Done(failed(
+                let _ = tx.unbounded_send(OpMsg::Done(OperationResult::failed(
                     "Stale or unknown plan. Please preview again.",
                 )));
                 return;
@@ -300,7 +289,7 @@ pub fn spawn_apply(
             if let Err(error) =
                 crate::domain::app_data::validate_selection(&plan.cleanup, &selected_cleanup)
             {
-                let _ = tx.unbounded_send(OpMsg::Done(failed(error.to_string())));
+                let _ = tx.unbounded_send(OpMsg::Done(OperationResult::failed(error.to_string())));
                 return;
             }
             plan.cleanup.items.iter_mut().for_each(|item| {
@@ -321,14 +310,14 @@ pub fn spawn_apply(
                 {
                     Ok(transaction) => transaction,
                     Err(error) => {
-                        let _ = tx.unbounded_send(OpMsg::Done(failed(format!(
+                        let _ = tx.unbounded_send(OpMsg::Done(OperationResult::failed(format!(
                             "Could not re-simulate the APT transaction: {error}"
                         ))));
                         return;
                     }
                 };
                 if transaction.fingerprint != expected {
-                    let _ = tx.unbounded_send(OpMsg::Done(failed(
+                    let _ = tx.unbounded_send(OpMsg::Done(OperationResult::failed(
                         "The APT transaction changed since preview. Preview it again.",
                     )));
                     return;
@@ -337,7 +326,7 @@ pub fn spawn_apply(
             let probed = match crate::domain::operations::probe::probe_target(&plan).await {
                 Ok(probed) => probed,
                 Err(e) => {
-                    let _ = tx.unbounded_send(OpMsg::Done(failed(format!(
+                    let _ = tx.unbounded_send(OpMsg::Done(OperationResult::failed(format!(
                         "Could not verify package state before continuing: {e}"
                     ))));
                     return;
@@ -356,7 +345,7 @@ pub fn spawn_apply(
                 },
             };
             if let Err(e) = revalidation {
-                let _ = tx.unbounded_send(OpMsg::Done(failed(e.to_string())));
+                let _ = tx.unbounded_send(OpMsg::Done(OperationResult::failed(e.to_string())));
                 return;
             }
 
@@ -372,7 +361,7 @@ pub fn spawn_apply(
                 (Operation::Install, OperationTarget::DebInstall { .. }) => {
                     match crate::domain::operations::deb_install::apply(&plan, &on_line).await {
                         Ok(result) => result,
-                        Err(error) => failed(format!("Install failed: {error}")),
+                        Err(error) => OperationResult::failed(format!("Install failed: {error}")),
                     }
                 }
                 (Operation::Install, OperationTarget::AppImageInstall { plan: install }) => {
@@ -385,12 +374,12 @@ pub fn spawn_apply(
                             logs: String::new(),
                             exit_code: Some(0),
                         },
-                        Err(error) => failed(format!("Install failed: {error}")),
+                        Err(error) => OperationResult::failed(format!("Install failed: {error}")),
                     }
                 }
-                (Operation::Install, _) => {
-                    failed("Only AppImage and Debian package files can be installed.")
-                }
+                (Operation::Install, _) => OperationResult::failed(
+                    "Only AppImage and Debian package files can be installed.",
+                ),
             };
             let _ = tx.unbounded_send(OpMsg::Done(result));
         });
@@ -433,7 +422,7 @@ pub fn spawn_updater_install(
             let artifact = match crate::domain::updater::download_verified(&check, &on_line).await {
                 Ok(artifact) => artifact,
                 Err(e) => {
-                    let _ = tx.unbounded_send(OpMsg::Done(failed(format!(
+                    let _ = tx.unbounded_send(OpMsg::Done(OperationResult::failed(format!(
                         "Update verification failed: {e}"
                     ))));
                     return;
