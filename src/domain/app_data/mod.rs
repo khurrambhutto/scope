@@ -389,7 +389,7 @@ where
             )
         } else {
             match trash(item.path.clone()).await {
-                Ok(()) if matches!(std::fs::symlink_metadata(&item.path), Err(e) if e.kind() == std::io::ErrorKind::NotFound) => {
+                Ok(()) if crate::domain::system::trash::is_missing(&item.path) => {
                     outcome(item, CleanupStatus::Trashed, "Moved to Trash.".into())
                 }
                 Ok(()) => outcome(

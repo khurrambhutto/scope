@@ -7,6 +7,7 @@ use anyhow::Result;
 use super::app_data::{self, AppData};
 use super::AppImageInstallation;
 use crate::domain::operations::OperationResult;
+use crate::domain::system::trash::is_missing;
 
 #[derive(PartialEq, Eq)]
 struct FileIdentity(u64, u64, u32, u64, i64, i64);
@@ -63,7 +64,7 @@ where
             warnings,
         };
     }
-    if !missing(&installation.path) {
+    if !is_missing(&installation.path) {
         return OperationResult {
             cleanup: Vec::new(),
             success: false,
@@ -126,17 +127,15 @@ async fn move_one<F, Fut>(
     Fut: Future<Output = Result<()>>,
 {
     match trash(path.to_path_buf()).await {
-        Ok(()) if missing(path) => on_line(&format!("[scope] moved {} to Trash", path.display())),
+        Ok(()) if is_missing(path) => {
+            on_line(&format!("[scope] moved {} to Trash", path.display()))
+        }
         Ok(()) => warnings.push(format!(
             "{} remains or cannot be verified after Trash",
             path.display()
         )),
         Err(error) => warnings.push(format!("{}: {error}", path.display())),
     }
-}
-
-fn missing(path: &Path) -> bool {
-    matches!(path.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
 }
 
 #[cfg(test)]

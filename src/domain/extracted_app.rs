@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::appimage::desktop::{exec_program, unescape, DesktopFile};
 use crate::domain::operations::OperationResult;
+use crate::domain::system::trash::is_missing;
 
 mod ownership;
 use ownership::{check_mounts, collect_launchers, validate_tree};
@@ -296,7 +297,7 @@ where
             "Could not move the extracted app to Trash: {error}"
         ));
     }
-    if !missing(&installation.root) {
+    if !is_missing(&installation.root) {
         return failed(
             "The installation path remains or cannot be verified after Trash; cleanup stopped."
                 .into(),
@@ -322,7 +323,7 @@ where
         }
         match trash(launcher.clone()).await {
             Err(error) => warnings.push(format!("{}: {error}", launcher.display())),
-            Ok(()) if !missing(launcher) => warnings.push(format!(
+            Ok(()) if !is_missing(launcher) => warnings.push(format!(
                 "{} remains or cannot be verified after Trash",
                 launcher.display()
             )),
@@ -340,10 +341,6 @@ where
         warnings,
         cleanup: Vec::new(),
     }
-}
-
-fn missing(path: &Path) -> bool {
-    matches!(path.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
 }
 
 fn failed(message: String) -> OperationResult {

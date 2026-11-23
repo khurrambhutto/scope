@@ -11,6 +11,10 @@ pub(crate) use checked::trash_checked_into;
 
 const GIO_TIMEOUT: Duration = Duration::from_secs(30);
 
+pub fn is_missing(path: &Path) -> bool {
+    matches!(path.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+}
+
 pub async fn trash(path: &Path) -> Result<()> {
     trash_with(path, Some(&super::abs("gio")), home_trash).await
 }
@@ -25,9 +29,7 @@ async fn trash_with(
     validate_type(path, &metadata)?;
     if let (Some(display), Some(gio)) = (path.to_str(), gio) {
         if let Ok(out) = super::capture_output(gio, &["trash", "--", display], GIO_TIMEOUT).await {
-            if out.success
-                && matches!(std::fs::symlink_metadata(path), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
-            {
+            if out.success && is_missing(path) {
                 return Ok(());
             }
         }
