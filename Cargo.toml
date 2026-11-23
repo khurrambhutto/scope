@@ -25,7 +25,6 @@ rustix = { version = "1", features = ["fs"] }
 rayon = "1"
 regex = "1"
 futures = "0.3"
-unicode-segmentation = "1"
 semver = "1"
 pep440_rs = "0.7"
 toml = "0.8"
