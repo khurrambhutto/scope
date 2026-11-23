@@ -1,11 +1,3 @@
-//! Disk tab state: the latest snapshot, zoom focus, selection, hover, and the
-//! ring transition, plus the scan lifecycle that feeds them. Drawing lives in
-//! `render` and `panel`.
-//!
-//! Node ids are not stable across snapshots (each pruned copy renumbers its
-//! nodes), so the focus and selection are kept as name paths and re-resolved
-//! whenever a snapshot arrives.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -21,51 +13,38 @@ use crate::domain::disk_usage::{DiskCategory, DiskTree, FsUsage, NodeId, NodeKin
 use crate::ui::app_view::ScopeApp;
 use crate::ui::filters::ViewMode;
 
-/// Length of a zoom tween.
 const ZOOM: Duration = Duration::from_millis(620);
-/// Sweep played the first time rings appear.
 const INTRO: Duration = Duration::from_millis(900);
 
-/// A running tween. `started` anchors `Transition::sample`, so an intro can be
-/// retargeted to a newer layout without restarting its sweep.
 struct Motion {
     transition: Transition,
     started: Instant,
     intro: bool,
 }
 
-/// Disk tab state, owned by `ScopeApp`.
 #[derive(Default)]
 pub(in crate::ui) struct DiskState {
-    /// Latest snapshot, `None` until the first one arrives.
     pub(super) tree: Option<Arc<DiskTree>>,
     pub(super) usage: FsUsage,
-    /// Folders the walk could not list, and entries it has visited so far.
     pub(super) unreadable: u64,
     pub(super) entries: u64,
     pub(super) scanning: bool,
-    /// Set when the scan cannot start.
     pub(super) error: Option<String>,
-    /// Bytes per category, largest first with System and Other last; zero totals omitted.
     pub(super) totals: Vec<(DiskCategory, u64)>,
-    /// Node at the centre of the rings.
     pub(super) focus: NodeId,
     focus_names: Vec<String>,
     pub(super) selected: Option<NodeId>,
     selected_names: Option<Vec<String>>,
     pub(super) hovered: Option<NodeId>,
-    /// Settled segments for the focus. A running tween draws `motion` instead.
     pub(super) layout: Vec<Segment>,
     motion: Option<Motion>,
     intro_played: bool,
     started: bool,
-    /// Identifies the running scan. Snapshots from older scans are dropped.
     generation: u64,
     cancel: Option<Arc<AtomicBool>>,
 }
 
 impl DiskState {
-    /// Segments to draw at `now`, and whether a tween is still running.
     pub(super) fn frame(&mut self, now: Instant) -> (Vec<(Segment, f32)>, bool) {
         if let Some(motion) = &self.motion {
             let elapsed = now.saturating_duration_since(motion.started);
@@ -80,8 +59,6 @@ impl DiskState {
         )
     }
 
-    /// Replaces the tree and re-lays out at once. Only a running intro survives:
-    /// it retargets to the new layout and keeps its clock.
     fn apply_snapshot(&mut self, progress: ScanProgress, now: Instant, reduce_motion: bool) {
         let tree = progress.tree;
         self.usage = progress.usage;
@@ -126,8 +103,6 @@ impl DiskState {
         }
     }
 
-    /// Starts a new scan, cancelling the previous one. The old tree stays on
-    /// screen until the first snapshot of the new scan arrives.
     fn begin_scan(&mut self) -> (u64, Arc<AtomicBool>) {
         if let Some(previous) = self.cancel.take() {
             previous.store(true, Ordering::Relaxed);
@@ -141,12 +116,10 @@ impl DiskState {
         (self.generation, cancel)
     }
 
-    /// Zooms to `id`, tweening from what is on screen unless motion is reduced.
     fn zoom_to(&mut self, id: NodeId, select: Option<NodeId>, now: Instant, reduce_motion: bool) {
         let Some(tree) = self.tree.clone() else {
             return;
         };
-        // A click can carry an id from a tree that a snapshot has since replaced.
         if tree.nodes.get(id as usize).is_none() {
             return;
         }
@@ -169,7 +142,6 @@ impl DiskState {
         }
     }
 
-    /// Zooms to the parent of the focus and selects the node we came from.
     fn zoom_up(&mut self, now: Instant, reduce_motion: bool) {
         let Some(tree) = self.tree.clone() else {
             return;
@@ -181,9 +153,6 @@ impl DiskState {
         self.zoom_to(parent, Some(came_from), now, reduce_motion);
     }
 
-    /// Escape clears the selection first, then zooms out one level.
-    /// The node the panel card describes: a selected file inside the focus,
-    /// otherwise the focus itself. A selected folder is only highlighted.
     pub(super) fn card_node(&self, tree: &DiskTree) -> NodeId {
         self.selected
             .filter(|&id| {
@@ -218,15 +187,12 @@ impl DiskState {
 }
 
 impl ScopeApp {
-    /// Starts the scan the first time the Disk tab is shown. Later visits keep
-    /// the running or finished scan.
     pub(in crate::ui) fn ensure_disk_scan(&mut self, cx: &mut Context<Self>) {
         if !self.disk.started {
             self.restart_disk_scan(cx);
         }
     }
 
-    /// Cancels any running disk scan and starts a fresh one.
     pub(in crate::ui) fn restart_disk_scan(&mut self, cx: &mut Context<Self>) {
         if std::env::var_os("HOME").is_none() {
             self.disk.error = Some("Disk usage needs a HOME folder.".to_string());
@@ -254,7 +220,6 @@ impl ScopeApp {
                     return;
                 }
             }
-            // The worker ended: a complete scan, a cancelled one, or a panic.
             let _ = this.update(cx, |this, cx| {
                 if this.disk.generation == generation {
                     this.disk.scanning = false;
@@ -266,15 +231,12 @@ impl ScopeApp {
         cx.notify();
     }
 
-    /// Escape on the Disk tab, after dialogs and menus have had their turn.
     pub(in crate::ui) fn disk_escape(&mut self, cx: &mut Context<Self>) {
         let reduce_motion = cx.reduce_motion();
         self.disk.escape(Instant::now(), reduce_motion);
         cx.notify();
     }
 
-    /// Zooms to a node that has children, or toggles selection on a leaf. Other
-    /// folded and unreadable entries cannot be selected.
     pub(super) fn disk_activate(&mut self, id: NodeId, cx: &mut Context<Self>) {
         let Some(tree) = self.disk.tree.clone() else {
             return;
@@ -291,14 +253,12 @@ impl ScopeApp {
         cx.notify();
     }
 
-    /// Zooms to a breadcrumb or any other ancestor.
     pub(super) fn disk_zoom_to(&mut self, id: NodeId, cx: &mut Context<Self>) {
         let reduce_motion = cx.reduce_motion();
         self.disk.zoom_to(id, None, Instant::now(), reduce_motion);
         cx.notify();
     }
 
-    /// Clicking the hub zooms out one level.
     pub(super) fn disk_zoom_up(&mut self, cx: &mut Context<Self>) {
         let reduce_motion = cx.reduce_motion();
         self.disk.zoom_up(Instant::now(), reduce_motion);
@@ -312,7 +272,6 @@ impl ScopeApp {
         }
     }
 
-    /// Opens the Apps tab searching for `owner`, the name a rule attached to the node.
     pub(super) fn open_in_apps(
         &mut self,
         owner: &str,
@@ -327,9 +286,6 @@ impl ScopeApp {
     }
 }
 
-/// Sum of each node's own bytes (its total minus its children's), grouped by
-/// category. Summing own bytes never counts a byte twice, even when a category
-/// changes partway down a branch.
 fn category_totals(tree: &DiskTree) -> Vec<(DiskCategory, u64)> {
     let mut sums = [0u64; DiskCategory::ALL.len()];
     for node in &tree.nodes {
@@ -347,7 +303,6 @@ fn category_totals(tree: &DiskTree) -> Vec<(DiskCategory, u64)> {
         .zip(sums)
         .filter(|&(_, bytes)| bytes > 0)
         .collect();
-    // Largest first; System and Other always close the list.
     totals.sort_by_key(|&(category, bytes)| {
         let tail = matches!(category, DiskCategory::System | DiskCategory::Other);
         (
@@ -359,8 +314,6 @@ fn category_totals(tree: &DiskTree) -> Vec<(DiskCategory, u64)> {
     totals
 }
 
-/// Follows `names` from the root. Returns the deepest node reached and how many
-/// names matched.
 fn resolve_prefix(tree: &DiskTree, names: &[String]) -> (NodeId, usize) {
     let mut id = tree.root;
     let mut matched = 0;
@@ -382,13 +335,11 @@ fn resolve_prefix(tree: &DiskTree, names: &[String]) -> (NodeId, usize) {
     (id, matched)
 }
 
-/// The node at the end of `names`, or `None` when any name is missing.
 fn resolve(tree: &DiskTree, names: &[String]) -> Option<NodeId> {
     let (id, matched) = resolve_prefix(tree, names);
     (matched == names.len()).then_some(id)
 }
 
-/// Names from the root's children down to `id`. The root itself is omitted.
 fn names_below_root(tree: &DiskTree, id: NodeId) -> Vec<String> {
     tree.ancestors(id)
         .into_iter()
@@ -397,16 +348,12 @@ fn names_below_root(tree: &DiskTree, id: NodeId) -> Vec<String> {
         .collect()
 }
 
-/// Ring nodes for `focus` and its descendants down to the last ring, then the
-/// settled layout. Nodes past the last ring keep their totals as leaves.
 fn ring_layout(tree: &DiskTree, focus: NodeId) -> Vec<Segment> {
     let mut nodes = Vec::new();
     push_ring_node(tree, focus, 0, &mut nodes);
     geometry::layout(&nodes)
 }
 
-/// Adds `id`, and its children while the ring depth allows. `level` is the
-/// distance from the focus, so a child at level `l + 1` is drawn on ring `l`.
 fn push_ring_node(tree: &DiskTree, id: NodeId, level: usize, out: &mut Vec<RingNode>) -> usize {
     let index = out.len();
     let node = tree.node(id);
@@ -454,8 +401,6 @@ mod tests {
         }
     }
 
-    /// Disk(0) -> Home(1, Other) -> code(2, Developer) -> target(3, Developer, 30 bytes)
-    ///                            -> Music(4, Music, 5 bytes)
     fn sample() -> DiskTree {
         use DiskCategory::{Developer, Music, Other};
         use NodeKind::{Directory, File};
@@ -579,10 +524,8 @@ mod tests {
         let tree = sample();
         state.zoom_up(now, true);
         assert_eq!(state.focus, 0);
-        // The folder we came from is highlighted, but the card shows the focus.
         assert_eq!(state.selected, Some(1));
         assert_eq!(state.card_node(&tree), 0);
-        // Escape keeps going up instead of clearing a highlight first.
         state.zoom_to(2, None, now, true);
         state.select(Some(3));
         assert_eq!(state.card_node(&tree), 3);

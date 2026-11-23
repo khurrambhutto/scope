@@ -1,11 +1,3 @@
-//! The Scope window: header, filters, virtualized-ish package list with inline
-//! detail, footer, and the uninstall/update dialog flow.
-//!
-//! Layout, palette, and copy follow the original Tauri screen
-//! (`src/features/packages/*` and `src/App.css`). Supporting pieces live in
-//! sibling modules: `filters`, `row`, `detail`, `dialog`, `title_bar`,
-//! `widgets`.
-
 use std::time::Duration;
 
 use futures::channel::{mpsc, oneshot};
@@ -40,11 +32,8 @@ use super::title_bar::title_bar;
 use super::updater::{updater_banner, UpdaterStatus, UpdaterUi};
 use super::widgets::{dismissible_banner, empty_state, loading_state, BannerKind};
 
-// ---- Keyboard actions ------------------------------------------------------
-
 actions!(scope, [CloseDialog, Rescan]);
 
-/// Scope-level keybindings, registered alongside the search input's at startup.
 pub fn key_bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new("escape", CloseDialog, None),
@@ -53,31 +42,20 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     ]
 }
 
-/// Build an `on_click` handler that updates this view, replacing the
-/// clone-entity / `update` / `.ok()` dance repeated at every call site.
 pub(super) fn act(
     entity: &WeakEntity<ScopeApp>,
     f: impl Fn(&mut ScopeApp, &mut Context<ScopeApp>) + 'static,
 ) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
     let entity = entity.clone();
     move |_ev, _window, cx| {
-        // `&f` implements `Fn` too, so the handler stays callable per click.
         entity.update(cx, &f).ok();
     }
 }
 
-// ---- App state -------------------------------------------------------------
-
-/// Query + filters + scan identity: everything [`ScopeApp::sync_entries`]
-/// needs to know the visible set is already up to date.
 type FilterInputs = (String, SourceFilter, ViewMode, bool, u64);
 
-/// The Scope window: header, filters, a virtualized package list with inline
-/// detail, and the uninstall/update dialog flow.
 pub struct ScopeApp {
     pub(super) search_input: Entity<InputState>,
-    /// Keeps the query-change subscription alive; dropping it would stop
-    /// list refreshes on typing.
     _search_change: Subscription,
     pub(super) scan: Option<backend::Scan>,
     pub(super) loading: bool,
@@ -93,7 +71,6 @@ pub struct ScopeApp {
     pub(super) open_select: Option<OpenSelect>,
     pub(super) dialog: Option<Dialog>,
     operation: OperationController,
-    /// A package file opened while another operation was applying.
     pending_install: Option<std::path::PathBuf>,
     pub(super) operation_status: Option<OperationStatus>,
     pub(super) plans: PlanStore,
@@ -101,31 +78,17 @@ pub struct ScopeApp {
     pub(super) updater_busy: bool,
     pub(super) settings_open: bool,
     pub(super) settings_checked: bool,
-    /// Virtualized list state; scroll position lives here, not in the element.
     pub(super) list_state: ListState,
-    /// Eases wheel scrolling of `list_state`.
     smooth_scroll: SmoothScroll,
-    /// The currently visible rows, owned so the list's render closure can read
-    /// them without cloning the whole filtered set every frame.
     pub(super) packages: PackageListModel,
-    /// Last inputs [`ScopeApp::sync_entries`] rebuilt from; unchanged inputs
-    /// skip the rebuild (and its package clones) entirely.
     filter_inputs: Option<FilterInputs>,
-    /// Lowercased search blob per package in `scan.packages`, rebuilt only when
-    /// a new scan arrives so filtering never re-joins and re-lowercases every
-    /// package on each keystroke.
     search_blobs: Vec<String>,
-    /// `scan_gen` value [`Self::search_blobs`] was built from.
     blob_gen: u64,
-    /// Bumped whenever a fresh scan replaces `scan`, so a rescan that arrives
-    /// with identical filters still triggers a rebuild.
     scan_gen: u64,
-    /// The Disk tab's scan, rings, and focus.
     pub(super) disk: DiskState,
 }
 
 impl ScopeApp {
-    /// Create the app state and kick off the first scan and updater check.
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let list_state = ListState::new(0, ListAlignment::Top, px(1000.));
         let search_input =
@@ -135,8 +98,6 @@ impl ScopeApp {
                 cx.notify();
             }
         });
-
-        // Cache loading starts on the scan worker after the window is created.
 
         let mut app = Self {
             search_input,
@@ -162,9 +123,6 @@ impl ScopeApp {
             updater_busy: false,
             settings_open: false,
             settings_checked: false,
-            // A non-zero overdraw is required: the list measures rows lazily,
-            // and unmeasured rows count as zero height, so without look-ahead
-            // the scrollable extent would equal only the visible rows.
             smooth_scroll: SmoothScroll::new(list_state.clone()),
             list_state,
             packages: PackageListModel::default(),
@@ -179,7 +137,6 @@ impl ScopeApp {
         app
     }
 
-    /// Focus the search box once the window exists.
     pub fn focus_search(&mut self, window: &mut Window, cx: &mut App) {
         self.search_input
             .update(cx, |input, cx| input.focus(window, cx));
@@ -204,8 +161,6 @@ impl ScopeApp {
                         }
                         this.scan = Some(update.scan);
                         this.scan_gen += 1;
-                        // The final message changes update state only. Preserve
-                        // in-flight footprint measurements and their short cache.
                         if !update.complete {
                             this.package_details.clear();
                             this.load_package_details(cx);
@@ -231,7 +186,6 @@ impl ScopeApp {
         .detach();
     }
 
-    /// Switches the top-level view. The Disk tab starts its scan on first use.
     pub(super) fn set_view_mode(&mut self, mode: ViewMode, cx: &mut Context<Self>) {
         self.view_mode = mode;
         self.open_select = None;
@@ -249,9 +203,6 @@ impl ScopeApp {
             Some(key.to_owned())
         };
 
-        // Mark the rows whose height changed (the row that now carries an
-        // inline detail panel, and the one that lost it) for re-measuring,
-        // without disturbing the list's scroll offset.
         for changed in [previous.as_deref(), next.as_deref()].into_iter().flatten() {
             if let Some(index) = self
                 .packages
@@ -269,11 +220,6 @@ impl ScopeApp {
         cx.notify();
     }
 
-    /// Keep the package list and its item count in sync with the active
-    /// filters. Rebuilds only when the query, filters, or scan actually changed,
-    /// so a plain re-render never re-clones the package list. Resets the virtual
-    /// list only when the visible set actually changed, so a plain rescan keeps
-    /// the user's scroll position.
     fn sync_entries(&mut self, cx: &App) {
         let query = self.search_input.read(cx).value().trim().to_lowercase();
         let unchanged = self
@@ -297,8 +243,6 @@ impl ScopeApp {
             self.scan_gen,
         ));
 
-        // Rebuild the lowercased search blobs only when a new scan arrives, not
-        // on every keystroke.
         if self.blob_gen != self.scan_gen {
             self.search_blobs = match &self.scan {
                 Some(scan) => scan.packages.iter().map(theme::search_text).collect(),
@@ -365,7 +309,6 @@ impl ScopeApp {
         .detach();
     }
 
-    /// Preview installing a package file opened from the file manager.
     pub fn open_package(&mut self, path: std::path::PathBuf, cx: &mut Context<Self>) {
         if self.operation.is_applying() {
             self.pending_install = Some(path);
@@ -376,8 +319,6 @@ impl ScopeApp {
         cx.notify();
     }
 
-    /// Open the operation dialog for a visible row by its stable key. The row
-    /// handler captures only the key, so no package is cloned per frame.
     pub(super) fn open_op_by_key(&mut self, kind: OpKind, key: &str, cx: &mut Context<Self>) {
         let Some(pkg) = self.packages.entries.iter().find(|p| p.key == key).cloned() else {
             return;
@@ -498,7 +439,6 @@ impl ScopeApp {
                                 }
                                 cx.notify();
                             }
-                            // Output remains in the backend result for diagnostics.
                             OpMsg::Log(_line) => {}
                             OpMsg::Done(result) => {
                                 let Some(result) = this.operation.finish_apply(request, result)
@@ -576,7 +516,6 @@ impl ScopeApp {
         cx.notify();
     }
 
-    /// Shows the check result in Settings briefly, then returns the button to "Check for updates".
     fn revert_settings_check_label_later(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(3)).await;
@@ -604,7 +543,6 @@ impl ScopeApp {
         let (tx, rx) =
             oneshot::channel::<Result<Option<crate::domain::updater::UpdateCheck>, String>>();
         std::thread::spawn(move || {
-            // Small delay so the list paints first, like the old shell.
             std::thread::sleep(Duration::from_millis(1000));
             backend::spawn_updater_check(tx);
         });
@@ -711,8 +649,6 @@ impl ScopeApp {
         out
     }
 
-    /// Updater banner (if any) plus either the scan error or the per-source
-    /// warnings, in the order they should stack.
     fn banner_stack(&self, entity: &WeakEntity<ScopeApp>) -> Vec<AnyElement> {
         let mut banners: Vec<AnyElement> = Vec::new();
         if self.updater.show_banner() {
@@ -768,7 +704,6 @@ impl ScopeApp {
         banners
     }
 
-    /// The virtualized package list, or a loading/empty state.
     fn list_element(&self, list_entity: &Entity<ScopeApp>, cx: &App) -> AnyElement {
         if self.loading && self.packages.entries.is_empty() {
             loading_state(cx).into_any_element()
@@ -778,7 +713,6 @@ impl ScopeApp {
             let clear = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
                 entity
                     .update(cx, |this, cx| {
-                        // set_value emits no Change event, so notify explicitly.
                         this.search_input
                             .update(cx, |input, cx| input.set_value("", window, cx));
                         cx.notify();
@@ -853,8 +787,6 @@ impl ScopeApp {
     }
 }
 
-// ---- Render ----------------------------------------------------------------
-
 impl Render for ScopeApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_entries(cx);
@@ -887,9 +819,6 @@ impl Render for ScopeApp {
             None
         };
 
-        // Full-window layer behind the deferred source dropdown menu: it sits
-        // above the package list (so rows get no hover/click while the menu is
-        // open) but below the deferred menu overlay, and dismisses the menu.
         let dropdown_backdrop: Option<AnyElement> = self.open_select.map(|_| {
             div()
                 .id("dropdown-backdrop")
@@ -920,10 +849,6 @@ impl Render for ScopeApp {
             ))
             .text_color(text())
             .font_family(theme::FONT_FAMILY)
-            // Keyboard shortcuts bubble up from the focused search box to the
-            // root: Escape closes the operation dialog, Ctrl/Cmd+R rescans.
-            // Standard search behavior: Escape closes the dialog first,
-            // otherwise clears the query if one is present.
             .on_action(cx.listener(|this, _: &CloseDialog, window, cx| {
                 if this.dialog.is_some() || this.settings_open {
                     this.close_dialog(cx);
@@ -933,8 +858,6 @@ impl Render for ScopeApp {
                 } else if this.view_mode == ViewMode::Disk {
                     this.disk_escape(cx);
                 } else {
-                    // Escape clears the query; programmatic set_value emits
-                    // no Change event, so notify the view explicitly.
                     this.search_input.update(cx, |input, cx| {
                         if !input.value().is_empty() {
                             input.set_value("", window, cx);

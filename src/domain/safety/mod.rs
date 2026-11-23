@@ -1,12 +1,5 @@
-//! Safety: protected packages, protected paths, and backend validation.
-//!
-//! No destructive operation may run before passing through here. The deny-list
-//! is enforced in the backend, independent of any frontend state, so a crafted
-//! `invoke` call can never remove a system-critical package or a protected path.
-
 use crate::domain::package::PackageSource;
 
-/// Reason a package/path is protected, surfaced to the UI.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Protection {
     pub protected: bool,
@@ -14,7 +7,6 @@ pub struct Protection {
 }
 
 impl Protection {
-    /// The package/path is safe to act on.
     pub fn allowed() -> Self {
         Self {
             protected: false,
@@ -22,7 +14,6 @@ impl Protection {
         }
     }
 
-    /// The package/path must not be acted on. `reason` is shown to the user.
     pub fn denied(reason: impl Into<String>) -> Self {
         Self {
             protected: true,
@@ -31,10 +22,6 @@ impl Protection {
     }
 }
 
-/// Decide whether a package may be removed by Scope.
-///
-/// Essential/system-critical packages are always blocked. The check is purely
-/// backend-side and uses the canonical package id plus the source.
 pub fn check_package(source: PackageSource, package_id: &str) -> Protection {
     match source {
         PackageSource::Uv
@@ -63,9 +50,6 @@ pub fn check_package(source: PackageSource, package_id: &str) -> Protection {
     }
 }
 
-/// Package protection plus target metadata that operations require: an
-/// AppImage in the managed folder is still protected until a scan has verified
-/// its Scope/Gear Lever integration.
 pub fn check_target(target: &crate::domain::operations::OperationTarget) -> Protection {
     use crate::domain::operations::OperationTarget;
     match target {
@@ -104,7 +88,6 @@ fn check_apt(name: &str) -> Protection {
         .unwrap_or(&lower);
     let n = stripped;
 
-    // Core system packages whose removal would break the OS or the GUI session.
     const CRITICAL: &[&str] = &[
         "ubuntu-desktop",
         "ubuntu-desktop-minimal",
@@ -162,18 +145,14 @@ fn check_apt(name: &str) -> Protection {
             "'{n}' is a system-critical package and cannot be removed through Scope."
         ));
     }
-    // Kernel images and headers (any version).
     if n.starts_with("linux-image-")
         || n.starts_with("linux-headers-")
         || n.starts_with("linux-modules-")
     {
         return Protection::denied(format!("'{n}' is a kernel package and is protected."));
     }
-    // Libraries: removing a shared lib through a GUI is risky and rarely what
-    // the user means by "uninstall an app". Block lib* packages.
     if n.starts_with("lib") && n.len() > 3 {
         let after_lib = &n[3..];
-        // Allow things like "libreoffice-*" (apps, not libs) — they start with "lib" but aren't libs.
         if !n.starts_with("libreoffice") && !n.starts_with("libre2") && is_library_name(after_lib) {
             return Protection::denied(format!(
                 "'{n}' is a shared library; Scope removes applications, not libraries."
@@ -183,14 +162,12 @@ fn check_apt(name: &str) -> Protection {
     Protection::allowed()
 }
 
-/// A library soname looks like `ssl3`, `gtk-3-0`, `c6` — short with digits/dashes.
 fn is_library_name(s: &str) -> bool {
     s.chars().any(|c| c.is_ascii_digit()) || s.contains('-')
 }
 
 fn check_snap(name: &str) -> Protection {
     let n = name.to_lowercase();
-    // Runtime/base snaps that other snaps depend on.
     const RUNTIME: &[&str] = &[
         "snapd", "bare", "core", "core18", "core20", "core22", "core24",
     ];
@@ -205,16 +182,9 @@ fn check_snap(name: &str) -> Protection {
 }
 
 fn check_flatpak(_app_id: &str) -> Protection {
-    // Flatpaks are user applications; runtimes are excluded from the scan
-    // already. We allow removal but the preview still confirms the id exists.
     Protection::allowed()
 }
 
-/// Scope manages only AppImages kept directly in `~/AppImages`, the folder
-/// Scope and Gear Lever install into. Everything else stays discovery-only, and
-/// the running Scope AppImage is never removed or replaced from the list.
-/// Integration ownership (launcher `TryExec`, file owner) is verified
-/// separately by `appimage::managed::verify` at preview and apply.
 fn check_appimage(path: &str) -> Protection {
     let path = std::path::Path::new(path);
     if std::env::var_os("APPIMAGE").is_some_and(|own| std::path::Path::new(&own) == path) {
@@ -294,9 +264,6 @@ mod tests {
         }
     }
 
-    /// Only direct children of `~/AppImages` (the Scope/Gear Lever folder)
-    /// may be managed; system folders, Downloads, and nested paths stay
-    /// protected at preview and revalidation.
     #[test]
     fn check_package_allows_only_the_managed_appimage_folder() {
         let home = std::env::var("HOME").unwrap();

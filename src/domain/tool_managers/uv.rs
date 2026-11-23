@@ -1,4 +1,3 @@
-//! uv inventory uses manager output for versions and receipts for ownership.
 use super::{fingerprint, package, query, read, validate_name, ToolInstallation, UpdateRecipe};
 use crate::domain::package::{InstalledPackage, PackageSource};
 use anyhow::{Context, Result};

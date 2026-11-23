@@ -1,9 +1,3 @@
-//! APT/dpkg scanner.
-//!
-//! Read manual packages first, then add installed owners of the shared visible
-//! desktop catalog before checking updates. Automatic desktop apps retain their
-//! installation provenance; other dependencies stay outside this inventory.
-
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::future::Future;
@@ -52,7 +46,6 @@ impl Scanner for AptScanner {
     }
 }
 
-// Field separator unlikely to appear in package metadata.
 const SEP: &str = "\x1f";
 
 async fn scan() -> Result<Vec<InstalledPackage>> {
@@ -70,9 +63,6 @@ async fn scan() -> Result<Vec<InstalledPackage>> {
         return Ok(Vec::new());
     }
 
-    // One dpkg-query over all manual names. Installed-Size is in KiB.
-    // ${binary:Summary} truncates the description to one line; perfect for the UI.
-    // Section lets us reject library and metapackage rows before command detection.
     let format = format!(
         "${{Package}}{SEP}${{Version}}{SEP}${{Installed-Size}}{SEP}${{binary:Summary}}{SEP}${{Section}}{SEP}\\n"
     );
@@ -85,9 +75,6 @@ async fn scan() -> Result<Vec<InstalledPackage>> {
         .context("query dpkg metadata for manual packages")?;
 
     let mut packages = Vec::new();
-    // dpkg-query emits one row per architecture for multiarch packages (e.g.
-    // libc6:amd64 and libc6:i386). Keep the first row per package name so
-    // every package key stays unique.
     let mut seen: HashSet<String> = HashSet::new();
     for line in output.lines() {
         let mut fields = line.split(SEP);
@@ -114,8 +101,6 @@ async fn scan() -> Result<Vec<InstalledPackage>> {
     Ok(packages)
 }
 
-/// Best-effort CLI classification from files owned by a manually installed
-/// package. Desktop launchers are classified later by desktop-entry enrichment.
 fn classify(name: &str, section: &str) -> AppKind {
     if !is_user_cli_section(section) {
         return AppKind::Unknown;
@@ -162,8 +147,6 @@ fn is_user_cli_section(section: &str) -> bool {
 }
 
 fn is_public_command_path(file: &Path) -> bool {
-    // Deliberately omit sbin: those paths are primarily system-administration
-    // commands and daemons, not apps or everyday user CLI tools.
     let Some(parent) = Path::new(file).parent().and_then(Path::to_str) else {
         return false;
     };
@@ -179,7 +162,6 @@ fn is_system_service_path(file: &Path) -> bool {
         || file.starts_with("/usr/lib/systemd/system")
 }
 
-/// Run `apt list --upgradable` and mark packages that have available updates.
 async fn check_updates(report: &mut ScanReport) {
     if report.packages.is_empty() {
         return;
@@ -203,8 +185,6 @@ fn apply_update_result(report: &mut ScanReport, result: Result<String, SystemErr
         super::update_status::checked(package);
     }
 
-    // Line format: "package/suite candidate_version arch [upgradable from: old_version]"
-    // Or:          "package/arch candidate_version arch [held]"
     let Some(re) = upgrade_regex() else {
         return;
     };
@@ -236,7 +216,6 @@ fn apply_update_result(report: &mut ScanReport, result: Result<String, SystemErr
     }
 }
 
-/// Compiled once for the process; `None` if the pattern is somehow invalid.
 fn upgrade_regex() -> Option<&'static regex::Regex> {
     static RE: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
     RE.get_or_init(|| {

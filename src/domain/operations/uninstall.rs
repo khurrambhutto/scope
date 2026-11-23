@@ -1,5 +1,3 @@
-//! Uninstall preview, fail-closed revalidation, and apply commands.
-
 use std::time::Duration;
 
 use anyhow::Result;
@@ -25,7 +23,6 @@ pub async fn preview(pkg: &InstalledPackage) -> Result<OperationPlan> {
         installation,
     } = &target
     {
-        // Tool inventory futures are large; keep their state off caller stacks.
         Box::pin(crate::domain::tool_managers::operations::verify(
             package_id,
             installation,
@@ -219,7 +216,6 @@ pub fn revalidate(plan: &OperationPlan, probed: &super::probe::ProbedPackage) ->
     Ok(())
 }
 
-/// Execute the manager first, verify absence, then apply only reviewed data choices.
 pub async fn apply(
     plan: &OperationPlan,
     on_line: &(dyn Fn(&str) + Send + Sync),

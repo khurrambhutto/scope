@@ -1,5 +1,3 @@
-//! Dismiss scan warnings without changing source availability or package details.
-
 use std::collections::HashMap;
 
 use crate::domain::scanner::ScanAvailability;

@@ -1,4 +1,3 @@
-//! Global-only command argv shared by preview and apply.
 use super::{ToolInstallation, UpdateRecipe};
 use crate::domain::{operations::Operation, package::PackageSource};
 use anyhow::{bail, Context, Result};

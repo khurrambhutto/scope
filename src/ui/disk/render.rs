@@ -1,7 +1,3 @@
-//! Disk page composition: the header strip, the ring stage with breadcrumbs and
-//! legend, and the focus panel. Colours come from `theme`; formatting helpers
-//! here are shared with `panel`.
-
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
@@ -22,8 +18,6 @@ use crate::theme;
 use crate::ui::app_view::{act, ScopeApp};
 use crate::ui::widgets::{banner, loading_message, BannerKind};
 
-/// Draws the Disk page below the title bar and banners. Advances the tween
-/// and requests the next frame while one is running.
 pub(in crate::ui) fn page(
     state: &mut DiskState,
     entity: &WeakEntity<ScopeApp>,
@@ -67,8 +61,6 @@ pub(in crate::ui) fn page(
         .into_any_element()
 }
 
-/// Bytes used for the percentage and bar denominators: statvfs when it works,
-/// otherwise the tree total.
 pub(super) fn disk_total(state: &DiskState) -> u64 {
     if state.usage.total > 0 {
         state.usage.total
@@ -80,7 +72,6 @@ pub(super) fn disk_total(state: &DiskState) -> u64 {
     }
 }
 
-/// Size text, with a trailing `+` while the scan is still partial.
 pub(super) fn size_text(bytes: u64, partial: bool) -> String {
     let text = theme::format_size(bytes);
     if partial && bytes > 0 {
@@ -90,7 +81,6 @@ pub(super) fn size_text(bytes: u64, partial: bool) -> String {
     }
 }
 
-/// `part / whole` as a fraction clamped to `[0, 1]`. Zero when `whole` is zero.
 pub(super) fn fraction(part: u64, whole: u64) -> f32 {
     if whole == 0 {
         0.
@@ -99,7 +89,6 @@ pub(super) fn fraction(part: u64, whole: u64) -> f32 {
     }
 }
 
-/// Whole-number share, with `<1%` for tiny non-zero values.
 pub(super) fn percent(part: u64, whole: u64) -> String {
     if whole == 0 {
         return "0%".to_string();
@@ -114,7 +103,6 @@ pub(super) fn percent(part: u64, whole: u64) -> String {
     }
 }
 
-/// Shortens `text` to `max` characters, ending with an ellipsis when cut.
 pub(super) fn clip(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_string();
@@ -222,7 +210,6 @@ fn stage(
     frame: Vec<(Segment, f32)>,
     entity: &WeakEntity<ScopeApp>,
 ) -> impl IntoElement {
-    // Hit results are indices into this frame, so keep the keys it was built from.
     let keys: Rc<[u64]> = frame
         .iter()
         .map(|(segment, _)| segment.key)
@@ -284,8 +271,6 @@ fn stage(
         .child(legend(state))
 }
 
-/// Hub text. Hovering a node shows its size and share of the focus. Otherwise
-/// the hub shows the focus, with a link up one level when zoomed in.
 fn hub(state: &DiskState, tree: &DiskTree) -> (Option<SharedString>, [SharedString; 3]) {
     let focus = tree.node(state.focus);
     let partial = state.scanning;
@@ -339,7 +324,6 @@ fn segment_colors(tree: Arc<DiskTree>) -> Rc<dyn Fn(&Segment) -> Hsla> {
     })
 }
 
-/// Keys that stay lit while `hovered` is set: the node, its ancestors and its descendants.
 fn lit_keys(tree: Arc<DiskTree>, hovered: Option<NodeId>) -> Rc<dyn Fn(u64) -> bool> {
     Rc::new(move |key: u64| {
         let Some(hot) = hovered else {
@@ -350,7 +334,6 @@ fn lit_keys(tree: Arc<DiskTree>, hovered: Option<NodeId>) -> Rc<dyn Fn(u64) -> b
     })
 }
 
-/// Ancestors of the focus, root first. Each one but the last zooms when clicked.
 fn breadcrumbs(tree: &DiskTree, focus: NodeId, entity: &WeakEntity<ScopeApp>) -> impl IntoElement {
     let chain = tree.ancestors(focus);
     let last = chain.len().saturating_sub(1);
@@ -394,8 +377,6 @@ fn breadcrumbs(tree: &DiskTree, focus: NodeId, entity: &WeakEntity<ScopeApp>) ->
     row
 }
 
-/// Category chips, centred, with scan status on its own line below: entries visited
-/// while scanning, then folders that could not be read.
 fn legend(state: &DiskState) -> impl IntoElement {
     let mut status = Vec::new();
     if state.scanning {

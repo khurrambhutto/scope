@@ -102,7 +102,6 @@ fn fixture(directory: &Path, version: &str) -> PathBuf {
     std::fs::write(root.join("DEBIAN/control"), format!(
         "Package: scope-deb-fixture\nVersion: {version}\nArchitecture: all\nMaintainer: Scope Tests <test@example.invalid>\nHomepage: https://example.invalid/app\nDescription: Disposable archive fixture\n .\n A longer description.\nSection: utils\nPriority: optional\n"
     )).unwrap();
-    // Inspection and simulation must never run this script.
     std::fs::write(root.join("DEBIAN/preinst"), "#!/bin/sh\nexit 99\n").unwrap();
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(
@@ -290,6 +289,5 @@ async fn install_target_rejects_update_and_uninstall_routes() {
     assert!(super::super::uninstall::revalidate(&plan, &state).is_err());
     assert!(!super::super::update::apply(&plan, &|_| {}).await.success);
     assert!(!super::super::uninstall::apply(&plan, &|_| {}).await.success);
-    // The install route itself also rejects a missing transaction fingerprint.
     assert!(apply(&plan, &|_| {}).await.is_err());
 }

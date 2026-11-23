@@ -1,5 +1,3 @@
-//! App information and the explicit self-update confirmation flow.
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::prelude::*;
@@ -169,7 +167,6 @@ fn value_text(value: String) -> AnyElement {
         .into_any_element()
 }
 
-/// The bug icon is outside the kit's default bundle, so it is drawn from `assets/bug.svg`.
 fn bug_button() -> AnyElement {
     div()
         .id("settings-report")
@@ -204,8 +201,6 @@ fn link(id: &'static str, label: &'static str, url: &'static str) -> AnyElement 
         .into_any_element()
 }
 
-/// A standard settings row: label on the left, control or value on the right.
-/// Fixed row height keeps status changes from shifting the list.
 fn settings_row(label: &'static str, value: AnyElement) -> impl IntoElement {
     div()
         .flex()

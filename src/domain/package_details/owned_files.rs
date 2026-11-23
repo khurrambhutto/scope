@@ -1,5 +1,3 @@
-//! Measure only explicitly owned files, never their shared parent directories.
-
 use std::collections::HashSet;
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;

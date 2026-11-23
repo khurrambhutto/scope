@@ -1,5 +1,3 @@
-//! Signed self-update checks and installation for packaged Scope builds.
-
 use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -215,7 +213,6 @@ async fn download(url: &str, dest: &Path) -> anyhow::Result<()> {
     }
 }
 
-/// A package held in a private temporary directory after all checks passed.
 pub struct VerifiedArtifact {
     _temp_dir: tempfile::TempDir,
     path: PathBuf,

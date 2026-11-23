@@ -1,4 +1,3 @@
-//! pipx main environments remain separate from their injected distributions.
 use super::{fingerprint, package, query, validate_name, ToolInstallation, UpdateRecipe};
 use crate::domain::package::{InstalledPackage, PackageSource};
 use anyhow::{Context, Result};
@@ -15,8 +14,6 @@ pub(super) async fn inventory(
             super::query_installation(context, &manager, &["list", "--json"]).await?,
         )
     } else {
-        // These read-only queries share no output or state. Overlap Python
-        // startup instead of paying for four serial interpreter launches.
         let (root, bin, man, output) = tokio::try_join!(
             query(&manager, &["environment", "--value", "PIPX_HOME"]),
             query(&manager, &["environment", "--value", "PIPX_BIN_DIR"]),
@@ -155,7 +152,6 @@ mod tests {
     async fn local_inventory_queries_run_concurrently() {
         let dir = tempfile::tempdir().unwrap();
         let manager = dir.path().join("pipx");
-        // Each query waits for the other three. Serial discovery cannot pass.
         let script = format!(
             r#"#!/bin/sh
 state='{}'

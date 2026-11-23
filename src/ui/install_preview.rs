@@ -1,5 +1,3 @@
-//! The shared app card for opened Debian packages and AppImages.
-
 use gpui_kit::prelude::*;
 use gpui_kit::{div, px, AnyElement, FontWeight, WeakEntity};
 

@@ -1,5 +1,3 @@
-//! Shared inspection limits, dispatch, and streamed read-only results.
-
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, OnceLock,

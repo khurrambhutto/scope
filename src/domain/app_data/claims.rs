@@ -1,4 +1,3 @@
-//! Fresh, local installation claims; display filtering is never an ownership proof.
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -18,16 +17,10 @@ pub(super) struct Claims {
     pub launchers: Vec<desktop_entries::DesktopApp>,
     pub owned_paths: HashSet<PathBuf>,
     pub writer: Option<String>,
-    /// The roots claims were collected for; reviewed places resolve against them.
     pub roots: Option<Roots>,
 }
 
 impl Claims {
-    /// Whether this launcher belongs to the target: one of its own files, or a
-    /// user override with the same desktop ID that still runs a program the
-    /// target installed (apps such as Claude desktop rewrite their launcher in
-    /// ~/.local/share/applications). Shared runners such as env or flatpak are
-    /// never target files, so they cannot pass.
     pub fn owns_launcher(&self, app: &desktop_entries::DesktopApp) -> bool {
         if self.owned_paths.contains(&app.file_path) {
             return true;
@@ -53,9 +46,6 @@ impl Claims {
             Some(rule) => rule.aliases.iter().map(|s| s.to_string()).collect(),
             None => catalog::identities(target),
         };
-        // A folder found by name may belong to any app with that name. A
-        // reviewed place is the target app's own; only other installations of
-        // that app (its aliases) or rules naming the place can share it.
         let reviewed = rule.zip(self.roots.as_ref()).is_some_and(|(rule, roots)| {
             rule.places.iter().any(|place| place.resolve(roots) == path)
         });
@@ -217,8 +207,6 @@ async fn collect_inner(target: &InstalledPackage, roots: &Roots) -> Claims {
             ),
         }
     }
-    // A selected tool can belong to a non-default root; query that recorded
-    // context as well instead of reconstructing it from PATH.
     if let Some(installation) = &target.tool_installation {
         match tokio::time::timeout(
             Duration::from_secs(10),
@@ -357,8 +345,6 @@ async fn owned_paths(target: &InstalledPackage) -> Result<HashSet<PathBuf>, Stri
     let mut paths = HashSet::new();
     match target.source {
         PackageSource::Apt => {
-            // Once removed, dpkg -L can fail. Its launchers have then gone;
-            // any remaining matching launcher must be treated as a claimant.
             if let Ok(output) = query("dpkg-query", &["-L", &target.package_id]).await {
                 paths.extend(output.lines().map(PathBuf::from));
             }
@@ -423,8 +409,6 @@ fn collect_launchers() -> Result<Vec<desktop_entries::DesktopApp>, String> {
             if raw.entry("Type").is_some_and(|kind| kind != "Application") {
                 continue;
             }
-            // Hidden=true with no Exec is a valid masking tombstone, not an
-            // installed application. Continue scanning lower-precedence roots.
             if raw
                 .entry("Hidden")
                 .is_some_and(|v| v.eq_ignore_ascii_case("true"))
@@ -445,9 +429,6 @@ fn parse_claim(
     if let Some(app) = desktop_entries::parse_launcher(path) {
         return Ok(app);
     }
-    // A launcher without Exec (D-Bus activated, a Snap background app, or a
-    // hidden entry such as qemu-system-data's qemu.desktop) still claims its
-    // name and icon; it just names no executable.
     if raw.entry("Name").is_some() && raw.entry("Exec").is_none() {
         return Ok(desktop_entries::DesktopApp {
             id: path
@@ -537,9 +518,7 @@ mod tests {
         };
         assert!(claims.owns_launcher(&claims.launchers[0]));
         assert!(claims.owns_launcher(&claims.launchers[1]));
-        // A different desktop ID is another app, even with the same program.
         assert!(!claims.owns_launcher(&claims.launchers[2]));
-        // An override that runs something else is not the target's.
         assert!(!claims.owns_launcher(&launcher(user, "/usr/bin/env")));
     }
 }

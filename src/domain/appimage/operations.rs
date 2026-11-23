@@ -1,12 +1,3 @@
-//! Uninstall and update for integrated AppImages.
-//!
-//! Removal moves the AppImage, every launcher that runs it, and its
-//! `~/AppImages/.icons` entries to Trash, as Gear Lever does. Updating
-//! downloads the published file into a hidden directory in `~/AppImages`,
-//! checks it against the digest the publisher reported, and replaces the
-//! installed copy in place, keeping its launcher's environment and arguments.
-//! No step needs privileges.
-
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
@@ -18,7 +9,6 @@ use crate::domain::operations::{Operation, OperationResult, PlanStep};
 
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
-/// Preview steps for an integrated AppImage.
 pub fn steps(installation: &AppImageInstallation, operation: Operation) -> Result<Vec<PlanStep>> {
     match operation {
         Operation::Uninstall => {
@@ -69,12 +59,10 @@ pub fn steps(installation: &AppImageInstallation, operation: Operation) -> Resul
     }
 }
 
-/// Re-verify the integration right before applying.
 pub fn verify(installation: &AppImageInstallation) -> Result<()> {
     managed::verify(&Roots::current()?, installation)
 }
 
-/// App data attributable to `installation` by name, for the opt-in removal.
 pub fn find_app_data(installation: &AppImageInstallation) -> Vec<AppData> {
     let Ok(roots) = Roots::current() else {
         return Vec::new();
@@ -87,7 +75,6 @@ pub fn find_app_data(installation: &AppImageInstallation) -> Vec<AppData> {
     )
 }
 
-/// Trash the AppImage, its launchers and icons, and the opted-in `app_data`.
 pub async fn uninstall(
     installation: &AppImageInstallation,
     app_data: &[AppData],
@@ -100,7 +87,6 @@ pub async fn uninstall(
     if let Err(error) = managed::verify(&roots, installation) {
         return failed(error.to_string());
     }
-    // Search while the original launchers exist, so shared-data checks retain context.
     let fresh = if app_data.is_empty() {
         Vec::new()
     } else {
@@ -109,7 +95,6 @@ pub async fn uninstall(
             .await
             .unwrap_or_default()
     };
-    // Discovery and measurements can take time; repeat integration checks afterwards.
     if let Err(error) = managed::verify(&roots, installation) {
         return failed(error.to_string());
     }
@@ -154,8 +139,6 @@ async fn update_inner(
         .update
         .as_ref()
         .context("No verified AppImage update is available. Rescan first.")?;
-    // Same filesystem as the destination, so the final rename is atomic; the
-    // dot prefix keeps scanners from listing a partial download.
     let temp = tempfile::Builder::new()
         .prefix(".scope-update-")
         .tempdir_in(&roots.appimages)?;
@@ -198,7 +181,6 @@ async fn update_inner(
             meta.runtime.architecture
         );
     }
-    // The file can change between the scan and this point; verify again.
     managed::verify(&roots, installation)?;
     integrate(
         &roots,

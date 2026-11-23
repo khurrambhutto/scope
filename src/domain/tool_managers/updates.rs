@@ -1,4 +1,3 @@
-//! Bounded update queries preserve installed rows when the network is unavailable.
 use super::{query_installation, UpdateRecipe};
 use crate::domain::{package::InstalledPackage, system};
 use anyhow::{bail, Context, Result};
@@ -11,7 +10,6 @@ pub(super) async fn check(packages: &mut [InstalledPackage]) -> Option<String> {
             pkg.update_note = protection.reason;
         }
     }
-    // Two network workers per source, with a deadline per query.
     let mut tasks = tokio::task::JoinSet::new();
     let mut completed = vec![false; packages.len()];
     let mut next = 0;

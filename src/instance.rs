@@ -1,11 +1,3 @@
-//! One Scope window per session.
-//!
-//! Opening a package file with Scope launches `scope-gpui <file>`. When Scope is
-//! already running, the new process hands the path to the running window over
-//! a Unix socket in the private `$XDG_RUNTIME_DIR` and exits, so the install
-//! preview appears in the existing window. The receiver treats every path as
-//! untrusted input: it only opens a preview, which validates the file.
-
 use std::io::{Read as _, Write as _};
 use std::os::unix::ffi::{OsStrExt as _, OsStringExt as _};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -16,7 +8,6 @@ use futures::channel::mpsc;
 
 const MAX_MESSAGE: u64 = 4096;
 
-/// A request from another launch: a package file to preview, or just "show".
 pub type Request = Option<PathBuf>;
 
 fn socket_path() -> Option<PathBuf> {
@@ -26,7 +17,6 @@ fn socket_path() -> Option<PathBuf> {
         .then(|| runtime.join("scope-gpui.sock"))
 }
 
-/// The file Scope was asked to open, if any.
 pub fn requested_file() -> Option<PathBuf> {
     std::env::args_os()
         .skip(1)
@@ -35,7 +25,6 @@ pub fn requested_file() -> Option<PathBuf> {
         .and_then(|path| std::path::absolute(path).ok())
 }
 
-/// Hand the request to a running Scope. `true` means this process can exit.
 pub fn forward(request: &Request) -> bool {
     let Some(socket) = socket_path() else {
         return false;
@@ -51,10 +40,8 @@ pub fn forward(request: &Request) -> bool {
     stream.write_all(&bytes).is_ok()
 }
 
-/// Accept requests from later launches. `None` when no runtime dir exists.
 pub fn listen() -> Option<mpsc::UnboundedReceiver<Request>> {
     let socket = socket_path()?;
-    // A socket file left by a crashed instance refuses connections.
     if UnixStream::connect(&socket).is_err() {
         let _ = std::fs::remove_file(&socket);
     }

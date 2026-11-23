@@ -1,15 +1,3 @@
-//! Opt-in removal of an integrated AppImage's own data.
-//!
-//! AppImages do not record where they keep settings, caches, or saved files,
-//! so Scope only proposes folders whose name exactly matches the app (its file
-//! name, launcher names, `Name`, `X-AppImage-Name`, `StartupWMClass`, or icon
-//! name) directly inside the XDG config, data, cache, and state directories,
-//! plus icons the app installed for itself. A name that any other launcher on
-//! the system also uses is dropped, so a shared folder such as `~/.config/Code`
-//! is never proposed for an AppImage of the same app. Everything found is
-//! shown in the uninstall preview and moved to Trash only when the user opts
-//! in; apply removes only paths that are still found right before removal.
-
 use std::collections::HashSet;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
@@ -19,20 +7,16 @@ use serde::{Deserialize, Serialize};
 use super::desktop::{unescape, DesktopFile};
 use super::{AppImageInstallation, Roots};
 
-/// One folder or icon attributed to an integrated AppImage by name.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppData {
     pub path: PathBuf,
     pub kind: AppDataKind,
-    /// Filesystem identity captured by the preview; absent legacy identities fail closed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identity: Option<Identity>,
-    /// Allocated bytes when a bounded measurement finished.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bytes: Option<u64>,
 }
 
-/// Identity deliberately excludes size and timestamps: app data may still be in use.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Identity {
     device: u64,
@@ -56,7 +40,6 @@ impl Identity {
     }
 }
 
-// A plain child below a replaced/symlinked XDG base is not the previewed target.
 fn unlinked_ancestors(path: &Path) -> bool {
     path.parent()
         .is_some_and(|parent| std::path::absolute(parent).ok() == parent.canonicalize().ok())
@@ -83,7 +66,6 @@ impl AppDataKind {
     }
 }
 
-/// The per-user XDG base directories searched for app data.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bases {
     pub config: PathBuf,
@@ -109,7 +91,6 @@ impl Bases {
     }
 }
 
-/// Names another launcher on the system answers to, lowercased.
 #[derive(Debug, Clone, Default)]
 pub struct OtherLaunchers {
     names: HashSet<String>,
@@ -117,7 +98,6 @@ pub struct OtherLaunchers {
 }
 
 impl OtherLaunchers {
-    /// Every visible launcher except the ones that run this AppImage.
     pub fn current(installation: &AppImageInstallation) -> Self {
         let mut others = Self::default();
         for app in crate::domain::desktop_entries::discover_desktop_apps() {
@@ -153,7 +133,6 @@ impl OtherLaunchers {
     }
 }
 
-/// Folders and generic names that are never one app's own data.
 const SHARED: &[&str] = &[
     "applications",
     "appimages",
@@ -191,7 +170,6 @@ const SHARED: &[&str] = &[
     "wireplumber",
 ];
 
-/// Find app data for `installation`, measuring each folder within a short bound.
 pub fn find(
     roots: &Roots,
     bases: &Bases,
@@ -201,8 +179,6 @@ pub fn find(
     discover(roots, bases, installation, others, true)
 }
 
-/// Discover candidates without walking them for size. The shared preview
-/// measures and validates candidates under its own request budget.
 pub fn find_paths(
     roots: &Roots,
     bases: &Bases,
@@ -270,7 +246,6 @@ fn discover(
     found
 }
 
-/// Keep the planned entries that a fresh search still finds unchanged.
 pub fn still_found(planned: &[AppData], fresh: &[AppData]) -> Vec<AppData> {
     planned
         .iter()
@@ -286,12 +261,10 @@ pub fn still_found(planned: &[AppData], fresh: &[AppData]) -> Vec<AppData> {
         .collect()
 }
 
-/// Verify a selected target again immediately before moving it.
 pub fn unchanged(data: &AppData) -> bool {
     data.identity.is_some() && Identity::read(&data.path) == data.identity
 }
 
-/// Lowercased names this app answers to that no other launcher claims.
 fn candidate_names(
     installation: &AppImageInstallation,
     launchers: &[DesktopFile],
@@ -323,7 +296,6 @@ fn candidate_names(
         .collect()
 }
 
-/// `Open Research` also matches `open-research`, `open_research`, and `openresearch`.
 fn variants(value: &str) -> Vec<String> {
     let value = value.trim().to_lowercase();
     if value.is_empty() {
@@ -338,7 +310,6 @@ fn variants(value: &str) -> Vec<String> {
     out
 }
 
-/// Icons the app installed for itself in the user's icon theme.
 fn icons(
     roots: &Roots,
     bases: &Bases,
@@ -349,7 +320,6 @@ fn icons(
 ) -> Vec<PathBuf> {
     let theme = bases.data.join("icons");
     let mut found = Vec::new();
-    // Absolute `Icon=` paths written by an app's own desktop integration.
     for file in launchers {
         let Some(icon) = file.entry("Icon").map(|v| PathBuf::from(unescape(v))) else {
             continue;
@@ -363,7 +333,6 @@ fn icons(
             found.push(icon);
         }
     }
-    // `hicolor/<size>/apps/<name>.<ext>` for the app's own names.
     let hicolor = theme.join("hicolor");
     if let Ok(sizes) = std::fs::read_dir(&hicolor) {
         for size in sizes.flatten() {
@@ -397,7 +366,6 @@ fn is_plain_file(path: &Path) -> bool {
         .is_ok_and(|m| m.file_type().is_file())
 }
 
-/// A regular file or real directory owned by the user; never a symlink.
 fn owned(path: &Path, owner: u32) -> bool {
     path.symlink_metadata().is_ok_and(|m| {
         let kind = m.file_type();
@@ -511,7 +479,6 @@ mod tests {
             Some(Path::new("/usr/bin/code")),
             Some("vscode"),
         );
-        // The AppImage's own file name stem is "openresearch"; only "Code" is shared.
         let found = find(&f.roots, &f.bases, &f.installation, &others);
         assert!(found.iter().all(|d| !d.path.ends_with("Code")));
     }

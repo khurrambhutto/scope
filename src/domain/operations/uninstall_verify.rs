@@ -1,5 +1,3 @@
-//! Verify native uninstall outcomes before reporting removal or cleaning profiles.
-
 use std::future::Future;
 use std::time::Duration;
 
@@ -12,8 +10,6 @@ use crate::domain::system::{capture_output_env, ProcessOutput};
 const QUERY_TIMEOUT: Duration = Duration::from_secs(10);
 const SNAP_TIMEOUT: Duration = Duration::from_secs(8);
 
-/// Confirm that the exact native installation is absent. Residual APT
-/// configuration and unavailable metadata are incomplete uninstall outcomes.
 pub async fn verify_absent(target: &OperationTarget) -> Result<()> {
     verify_with(target, |query| async move {
         let args: Vec<&str> = query.args.iter().map(String::as_str).collect();
@@ -174,8 +170,6 @@ fn verify_snap(package: &str, output: &ProcessOutput) -> Result<()> {
             bail!("{package} is still installed after uninstall");
         }
     }
-    // A targeted listing cannot prove absence by returning unrelated rows or
-    // only a header; snap normally reports absence through its diagnostic.
     bail!("Could not verify that {package} was removed: target missing from a successful query")
 }
 

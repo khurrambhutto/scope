@@ -1,6 +1,3 @@
-//! Recover installed versions from the bundle, even after an app rewrites its
-//! launcher. Only read the root desktop metadata; never execute the AppImage.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -29,8 +26,6 @@ fn cache() -> &'static Mutex<HashMap<PathBuf, CachedVersion>> {
     CACHE.get_or_init(Mutex::default)
 }
 
-/// Prefer metadata in the actual installed file over stale launcher versions.
-/// Failure leaves the existing launcher/filename fallback visible.
 pub async fn enrich(packages: &mut [InstalledPackage]) {
     let pending: Vec<_> = packages
         .iter()
@@ -63,8 +58,6 @@ pub async fn enrich(packages: &mut [InstalledPackage]) {
     }
 }
 
-/// Cache only successful reads, keyed by the file identity rather than the
-/// mutable desktop launcher. Replacing an image invalidates its metadata.
 pub async fn read_version(path: &Path) -> Result<Option<String>> {
     let identity = super::identity(path)?;
     if let Some(cached) = cache().lock().ok().and_then(|cache| {
@@ -162,7 +155,6 @@ async fn bounded_output(reader: impl AsyncRead + Unpin, limit: usize) -> Result<
 }
 
 fn launcher_version(text: &str) -> Result<Option<String>> {
-    // `-cat` can concatenate matches. Never pick another bundled app's version.
     if text
         .lines()
         .filter(|line| line.trim() == "[Desktop Entry]")
@@ -183,8 +175,6 @@ fn launcher_version(text: &str) -> Result<Option<String>> {
         .map(str::to_owned))
 }
 
-/// Build a small real SquashFS payload; every file stays in the test's private
-/// directory. The ELF header is synthetic and cannot launch an application.
 #[cfg(test)]
 pub(crate) fn write_test_bundle(path: &Path, desktop: &str) -> bool {
     let Some(builder) = crate::domain::system::resolve("mksquashfs") else {

@@ -1,4 +1,3 @@
-//! Reconstructable Cargo receipts; Cargo's command list is not an inventory.
 use super::{fingerprint, home, package, read, validate_name, ToolInstallation, UpdateRecipe};
 use crate::domain::package::{InstalledPackage, PackageSource};
 use anyhow::{bail, Context, Result};
@@ -192,7 +191,6 @@ async fn read_inventory(
 
 pub(super) async fn config_root(directories: &[PathBuf]) -> Result<Option<PathBuf>> {
     for directory in directories {
-        // Cargo prefers legacy config when both names exist.
         let path = ["config", "config.toml"]
             .iter()
             .map(|name| directory.join(name))

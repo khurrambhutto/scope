@@ -1,5 +1,3 @@
-//! Update preview, fail-closed revalidation, and apply commands.
-
 use std::time::Duration;
 
 use anyhow::Result;
@@ -33,7 +31,6 @@ pub async fn preview(pkg: &InstalledPackage) -> Result<OperationPlan> {
         installation,
     } = &target
     {
-        // Tool inventory futures are large; keep their state off caller stacks.
         Box::pin(crate::domain::tool_managers::operations::verify(
             package_id,
             installation,
@@ -206,8 +203,6 @@ pub fn revalidate(plan: &OperationPlan, probed: &super::probe::ProbedPackage) ->
         ..
     } = &plan.target
     {
-        // AppImage identity is the verified file (size and mtime), checked by
-        // the probe; launcher version labels are informational only.
         if installation.update.is_none() {
             anyhow::bail!("'{}' no longer has a verified update.", plan.display_name)
         }

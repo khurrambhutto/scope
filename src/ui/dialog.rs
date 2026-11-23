@@ -1,5 +1,3 @@
-//! Uninstall/update preview and confirmation dialogs.
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::prelude::*;
@@ -16,9 +14,6 @@ use crate::theme::{self, border, display_title, elev, text_dim};
 use super::app_view::{act, ScopeApp};
 use super::widgets::{banner, button, dialog_actions, plan_rows, BannerKind, ButtonStyle};
 
-// ---- Operation dialog ------------------------------------------------------
-
-/// Preview and confirmation only; apply progress lives in the operation footer.
 #[derive(Clone)]
 pub(super) enum Dialog {
     Loading {
@@ -34,7 +29,6 @@ pub(super) enum Dialog {
         kind: OpKind,
         pkg: InstalledPackage,
         plan: Box<OperationPlan>,
-        /// IDs reviewed in the stored plan; defaults include verified app data.
         selected_cleanup: Vec<String>,
     },
 }
@@ -116,7 +110,6 @@ impl ScopeApp {
     }
 }
 
-/// The modal overlay and card chrome shared by every dialog phase.
 pub(super) fn modal_shell(
     heading: String,
     body: AnyElement,
@@ -163,9 +156,6 @@ fn modal_shell_styled(
         .right_0()
         .bottom_0()
         .left_0()
-        // Block mouse events from reaching the package list behind the modal.
-        // Without this the overlay paints on top but clicks/hover fall through
-        // to the rows underneath.
         .occlude()
         .flex()
         .items_center()

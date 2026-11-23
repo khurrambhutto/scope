@@ -1,13 +1,3 @@
-//! Disposable end-to-end AppImage install and removal.
-//!
-//! Ignored by default. Run with a real AppImage and a throwaway HOME so the
-//! launcher, icon, and Trash all live in a temporary directory:
-//!
-//! ```bash
-//! export HOME=$(mktemp -d) XDG_DATA_HOME=$HOME/.local/share
-//! SCOPE_TEST_APPIMAGE=/path/App.AppImage cargo test appimage::live_tests -- --ignored
-//! ```
-
 use std::path::PathBuf;
 
 use super::{install, managed, operations, Roots};
@@ -57,12 +47,9 @@ async fn install_then_uninstall_round_trip() {
     let mut installation = managed::installation(&roots, &plan.destination, &integration).unwrap();
     managed::verify(&roots, &installation).unwrap();
 
-    // Opening the same file again is recognised as already installed.
     std::fs::copy(&fixture, &opened).unwrap();
     assert!(install::preview(&opened).await.is_err());
 
-    // ZCode rewrites its desktop entry on launch, dropping TryExec and the
-    // X-AppImage metadata. It must remain discoverable and removable.
     std::fs::write(
         &plan.launcher,
         format!(
@@ -96,8 +83,6 @@ async fn install_then_uninstall_round_trip() {
         .is_some());
 }
 
-/// Needs network and an AppImage whose `.upd_info` names a GitHub release,
-/// for example Neovim's `nvim-linux-x86_64.appimage`.
 #[tokio::test]
 #[ignore = "needs a temporary HOME, network, and SCOPE_TEST_UPDATABLE_APPIMAGE"]
 async fn detects_and_applies_a_published_update() {
@@ -120,7 +105,6 @@ async fn detects_and_applies_a_published_update() {
     let current = installed(&roots);
     assert_eq!(super::updates::check(&current).await.unwrap(), None);
 
-    // Make the installed copy differ from the published release.
     std::fs::OpenOptions::new()
         .append(true)
         .open(&plan.destination)

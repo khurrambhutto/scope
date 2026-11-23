@@ -1,7 +1,3 @@
-//! Focus panel beside the rings. It always sits at the rings' level: the list
-//! shows what is inside the zoom focus, and the card shows the focus, or a
-//! selected file inside it. A back row returns to the parent like the hub.
-
 use std::path::Path;
 
 use gpui_kit::assets::IconName;
@@ -66,8 +62,6 @@ pub(super) fn focus_panel(
         tags.push(tag("Read-only".to_string()));
     }
 
-    // Header: back to the parent level on the left, where you are in the
-    // middle, and opening the folder on the right.
     let back = focus.parent.map(|_| {
         let entity = entity.clone();
         icon_button("disk-panel-back", IconName::ChevronLeft, move |_, _, cx| {
@@ -121,7 +115,6 @@ pub(super) fn focus_panel(
         )
         .when_some(open_folder, |this, open| this.child(open));
 
-    // Size, share of the parent level, and the share bar read as one block.
     let stats = div()
         .flex()
         .flex_col()
@@ -208,12 +201,9 @@ pub(super) fn focus_panel(
         .border_l_1()
         .border_color(theme::border())
         .bg(theme::elev())
-        // The panel reaches the window's bottom-right corner, and GPUI does
-        // not clip children to the window's rounded corners.
         .rounded_br(corner_radius)
         .child(card);
 
-    // The list always shows the rings' level: what is inside the zoom focus.
     if !focus.children.is_empty() {
         let list = focus;
         let title = "Inside".to_string();
@@ -257,8 +247,6 @@ pub(super) fn focus_panel(
     panel
 }
 
-/// One child of the listed node. Folded and unreadable entries are shown but
-/// are not interactive.
 fn row(
     tree: &DiskTree,
     child: NodeId,
@@ -387,7 +375,6 @@ fn row(
         .into_any_element()
 }
 
-/// Square icon-only control used in the card header.
 fn icon_button(
     id: &'static str,
     icon: IconName,
@@ -434,8 +421,6 @@ fn tag(label: String) -> AnyElement {
         .into_any_element()
 }
 
-/// Real path of a node with the home folder shortened to `~`. Folded entries
-/// show their parent's folder. The root reads "Whole disk".
 fn path_label(tree: &DiskTree, id: NodeId) -> String {
     if id == tree.root {
         return "Whole disk".to_string();

@@ -1,51 +1,34 @@
-//! Arena-backed disk usage tree and the builder the walker writes into.
-
 use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
 
 use super::classify::DiskCategory;
 
-/// Index of a node inside [`DiskTree::nodes`].
 pub type NodeId = u32;
 
-/// What a node represents.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeKind {
-    /// A directory whose children are listed.
     Directory,
-    /// A single large file kept as its own node.
     File,
-    /// All remaining small files of one directory, folded together.
     OtherFiles { count: u64 },
-    /// A directory that could not be listed.
     Unreadable,
 }
 
-/// One node of the disk tree.
 #[derive(Clone, Debug)]
 pub struct DiskNode {
-    /// Last path segment; synthetic roots use "Disk", "Home", "System".
     pub name: String,
     pub parent: Option<NodeId>,
-    /// Sorted by bytes, largest first, once the tree is finalized or snapshotted.
     pub children: Vec<NodeId>,
-    /// Allocated bytes of the whole subtree.
     pub bytes: u64,
     pub kind: NodeKind,
     pub category: DiskCategory,
-    /// True for cache roots, build outputs and their descendants.
     pub rebuildable: bool,
-    /// Owning app or game, when a rule identifies one.
     pub owner: Option<String>,
-    /// True for everything outside HOME.
     pub read_only: bool,
 }
 
-/// A finished or partial disk usage tree. Node 0 is the synthetic root.
 #[derive(Clone, Debug, Default)]
 pub struct DiskTree {
     pub nodes: Vec<DiskNode>,
-    /// The synthetic "Disk" node; its children are `home` and `system`.
     pub root: NodeId,
     pub home: Option<NodeId>,
     pub system: Option<NodeId>,
@@ -53,12 +36,10 @@ pub struct DiskTree {
 }
 
 impl DiskTree {
-    /// The node with `id`. Panics on an id that did not come from this tree.
     pub fn node(&self, id: NodeId) -> &DiskNode {
         &self.nodes[id as usize]
     }
 
-    /// Real filesystem path of a node. `None` for the synthetic root and folded file groups.
     pub fn path(&self, id: NodeId) -> Option<PathBuf> {
         let node = self.nodes.get(id as usize)?;
         if id == self.root || matches!(node.kind, NodeKind::OtherFiles { .. }) {
@@ -79,7 +60,6 @@ impl DiskTree {
         Some(path)
     }
 
-    /// Chain from the root down to `id`, both included.
     pub fn ancestors(&self, id: NodeId) -> Vec<NodeId> {
         let mut chain = Vec::new();
         let mut current = Some(id);
@@ -92,7 +72,6 @@ impl DiskTree {
     }
 }
 
-/// Mutable arena used by the walker. Callers hold the lock around every call.
 pub(super) struct Builder {
     nodes: Vec<DiskNode>,
     home: Option<NodeId>,
@@ -100,7 +79,6 @@ pub(super) struct Builder {
 }
 
 impl Builder {
-    /// A builder holding only the synthetic "Disk" root.
     pub(super) fn new() -> Self {
         Self {
             nodes: vec![DiskNode {
@@ -119,7 +97,6 @@ impl Builder {
         }
     }
 
-    /// Adds a node and returns its id. The caller links it to its parent.
     pub(super) fn push(&mut self, node: DiskNode) -> NodeId {
         let id = self.nodes.len() as NodeId;
         self.nodes.push(node);
@@ -138,7 +115,6 @@ impl Builder {
         self.system = Some(id);
     }
 
-    /// Adds `bytes` to `id` and every ancestor, keeping parent totals exact.
     pub(super) fn add_bytes(&mut self, id: NodeId, bytes: u64) {
         let mut current = Some(id);
         while let Some(c) = current {
@@ -148,10 +124,7 @@ impl Builder {
         }
     }
 
-    /// Copy of the tree limited to nodes at depth `max_depth` or less, children sorted by size.
-    /// Nodes at the limit keep their totals but no children.
     pub(super) fn pruned(&self, max_depth: usize, home_path: &Path) -> DiskTree {
-        // `source[i]` is the arena id behind output node `i`; BFS order makes ids dense.
         let mut source: Vec<NodeId> = vec![0];
         let mut depths: Vec<usize> = vec![0];
         let mut out: Vec<DiskNode> = vec![shallow_copy(&self.nodes[0], None)];
@@ -187,7 +160,6 @@ impl Builder {
         }
     }
 
-    /// Consumes the builder into a complete, sorted tree.
     pub(super) fn finish(mut self, home_path: &Path) -> DiskTree {
         sort_children(&mut self.nodes);
         DiskTree {
@@ -200,7 +172,6 @@ impl Builder {
     }
 }
 
-/// Copies a node's fields without its child list.
 fn shallow_copy(node: &DiskNode, parent: Option<NodeId>) -> DiskNode {
     DiskNode {
         name: node.name.clone(),
@@ -240,8 +211,6 @@ mod tests {
         }
     }
 
-    /// Disk(0) -> Home(1) -> {small(2, 10 bytes), big(3, 50 bytes) -> deep(4, 40)}
-    ///         -> System(5) -> usr(6, 7 bytes)
     fn sample() -> Builder {
         let mut b = Builder::new();
         let home = b.push(node("Home", Some(0), NodeKind::Directory, 0));

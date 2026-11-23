@@ -1,4 +1,3 @@
-//! Bounded same-user writer checks. No process is launched or terminated.
 use std::io::Read as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
@@ -140,8 +139,6 @@ fn inspect(
             Ok(false) => {}
             Err(_) if !process.exists() => continue,
             Err(_) => {
-                // Bind a displayed inspection gap to PID + kernel start time.
-                // PID reuse or a newly hidden process must require a new preview.
                 let stat = String::from_utf8(read(&process.join("stat"), 64 * 1024)?)?;
                 let rest = stat
                     .rsplit_once(')')
@@ -197,7 +194,6 @@ fn inspect_process(process: &Path, pkg: &InstalledPackage, expected: &[PathBuf])
         return Ok(true);
     }
     let env = read(&process.join("environ"), 1024 * 1024)?;
-    // Compare only exact identity keys. Never retain or log environments.
     for value in env.split(|byte| *byte == 0) {
         if let Some(value) = value.strip_prefix(b"APPIMAGE=") {
             if expected

@@ -1,5 +1,3 @@
-//! Small reusable building blocks shared by the list, filters, and dialog.
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
@@ -33,7 +31,6 @@ pub(super) fn view_toggle_button(
         .on_click(on_click)
 }
 
-/// A pill select trigger plus its deferred dropdown menu.
 pub(super) fn select_widget(
     trigger_id: &'static str,
     label: &'static str,
@@ -62,8 +59,6 @@ pub(super) fn menu_popup(items: Vec<AnyElement>) -> AnyElement {
     div()
         .absolute()
         .top(px(38.))
-        // Right-align to the trigger: the source select sits at the window's
-        // right edge, so left-alignment pushes the menu out of the window.
         .right_0()
         .min_w(px(160.))
         .p(px(6.))
@@ -72,8 +67,6 @@ pub(super) fn menu_popup(items: Vec<AnyElement>) -> AnyElement {
         .border_color(border())
         .bg(elev2())
         .shadow_lg()
-        // Block clicks on the menu from falling through to the package list
-        // rows rendered underneath the deferred overlay.
         .occlude()
         .flex()
         .flex_col()
@@ -113,7 +106,6 @@ pub(super) fn menu_item(
         )
 }
 
-/// `on_clear` is set only while a query is present.
 pub(super) fn empty_state(
     on_clear: Option<impl Fn(&ClickEvent, &mut Window, &mut App) + 'static>,
 ) -> impl IntoElement {
@@ -168,7 +160,6 @@ pub(super) fn loading_state(cx: &App) -> impl IntoElement {
         )
 }
 
-/// A spinner with one line of copy, for a screen that waits on a single job.
 pub(super) fn loading_message(message: &'static str) -> impl IntoElement {
     div()
         .flex()
@@ -183,7 +174,6 @@ pub(super) fn loading_message(message: &'static str) -> impl IntoElement {
         .child(message)
 }
 
-/// A list-row placeholder at the real row's icon, name, and metadata sizes.
 fn skeleton_row(index: usize, name_width: f32, meta_width: f32, animate: bool) -> AnyElement {
     use gpui_kit::{Animation, AnimationExt};
 
@@ -316,7 +306,6 @@ pub(super) fn button(
         .on_click(on_click);
     match style {
         ButtonStyle::Neutral => button,
-        // Primary and danger share one hue, so removal also carries weight and an icon.
         ButtonStyle::Danger => button
             .danger()
             .font_weight(FontWeight::SEMIBOLD)
@@ -325,8 +314,6 @@ pub(super) fn button(
     }
 }
 
-/// Disabled controls share one look: transparent, outlined, with a muted label.
-/// Instance styles override the kit's disabled style, so they apply only here.
 pub(super) trait DisabledLook {
     fn disabled_look(self, disabled: bool) -> Self;
 }
@@ -375,7 +362,6 @@ pub(super) fn dialog_actions(children: Vec<AnyElement>) -> impl IntoElement {
         .children(children)
 }
 
-/// Package managers expose stages, but no reliable completion percentage.
 pub(super) fn progress_bar(id: &'static str) -> impl IntoElement {
     use gpui_kit::{Animation, AnimationExt};
 

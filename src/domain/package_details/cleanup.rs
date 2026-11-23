@@ -1,4 +1,3 @@
-//! Project the reviewed data discovery into read-only footprint rows.
 use std::path::Path;
 
 use super::{DetailEffect, DetailItem, Measurement, PackageDetails};
@@ -28,8 +27,6 @@ pub(super) fn merge(details: &mut PackageDetails, plan: &CleanupPlan) {
         if existing.is_some_and(|index| details.items[index].effect == DetailEffect::Removed) {
             continue;
         }
-        // Never count a selectable child again when the manager already removes
-        // its parent, or introduce overlapping data estimates.
         if !item.path.as_os_str().is_empty()
             && details.items.iter().any(|row| {
                 row.location.as_ref().is_some_and(|path| {

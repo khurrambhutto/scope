@@ -1,5 +1,3 @@
-//! Execute a verified uninstall and retain every incomplete cleanup in its result.
-
 use std::future::Future;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
@@ -10,8 +8,6 @@ use super::app_data::{self, AppData};
 use super::AppImageInstallation;
 use crate::domain::operations::OperationResult;
 
-// Snapshot secondary integration files before the first asynchronous move. If a
-// path is replaced while Trash is running, leave its replacement alone.
 #[derive(PartialEq, Eq)]
 struct FileIdentity(u64, u64, u32, u64, i64, i64);
 

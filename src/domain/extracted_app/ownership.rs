@@ -52,8 +52,6 @@ pub(super) fn collect_launchers(
                     .entry("Exec")
                     .and_then(|exec| exec_program(&unescape(exec)))
                     .map(PathBuf::from);
-                // An external icon is retained. An unrelated launcher using an
-                // icon inside the installation would break when its root moves.
                 let icon_claim = file
                     .entry("Icon")
                     .map(|icon| PathBuf::from(unescape(icon)))

@@ -1,5 +1,3 @@
-//! Shared lazy inspection and source-aware type/path/size breakdown.
-
 use futures::{channel::mpsc, StreamExt};
 use gpui_kit::prelude::*;
 use gpui_kit::{div, px, AnyElement, Context, FontWeight};
@@ -63,7 +61,6 @@ impl ScopeApp {
     }
 }
 
-/// Compact type/path/size rows. Markers describe effects and are not controls.
 pub(super) fn breakdown(details: Option<&PackageDetails>, source: PackageSource) -> AnyElement {
     let mut content = div()
         .flex()
@@ -163,7 +160,6 @@ fn loading_rows(source: PackageSource) -> AnyElement {
         .into_any_element()
 }
 
-/// Compact estimate of managed items, not net disk space freed.
 pub(super) fn removal_summary(details: Option<&PackageDetails>) -> String {
     let Some(details) = details else {
         return "Measuring removal…".into();

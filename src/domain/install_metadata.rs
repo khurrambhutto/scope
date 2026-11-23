@@ -1,5 +1,3 @@
-//! Optional app information for local-file install previews.
-
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -9,7 +7,6 @@ use serde::{Deserialize, Serialize};
 pub struct InstallMetadata {
     pub description: Option<String>,
     pub homepage: Option<String>,
-    /// Preview assets live only as long as their issued plan and dialog.
     #[serde(skip)]
     pub icon: Option<Arc<PreviewIcon>>,
 }

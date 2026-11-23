@@ -1,14 +1,3 @@
-//! Flatpak scanner.
-//!
-//! Strategy: `flatpak list --app` with explicit, tab-delimited columns. Only
-//! applications are reported (runtimes are intentionally excluded). Flatpaks are
-//! GUI-first; their `.desktop` ids equal the application id, which the desktop
-//! enrichment step matches exactly.
-//!
-//! User and system installs are independent, so they are listed and checked
-//! concurrently. `flatpak update --appstream` is global rather than per-scope, so
-//! it runs once per scan after the local Flatpak inventory is ready.
-
 use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
@@ -71,17 +60,10 @@ fn scope_flag(scope: InstallScope) -> &'static str {
     }
 }
 
-/// Refresh AppStream metadata. Best-effort: without it `remote-ls --updates`
-/// still reports whatever the already-cached metadata knows about.
 async fn refresh_appstream() {
     let _ = capture_stdout("flatpak", &["update", "--appstream"], SCAN_TIMEOUT).await;
 }
 
-/// Combine the two scope listings, tolerating one scope failing.
-///
-/// A single-scope failure is not fatal, but it is no longer silent: the
-/// surviving packages come back alongside a warning that `scan_all` surfaces to
-/// the UI, so a half-empty Flatpak list is explained instead of invisible.
 fn merge_scopes(
     user: Result<Vec<InstalledPackage>>,
     system: Result<Vec<InstalledPackage>>,
@@ -105,8 +87,6 @@ fn merge_scopes(
 }
 
 async fn list_scope(scope: InstallScope) -> Result<Vec<InstalledPackage>> {
-    // Tab-delimited column output (flatpak columns default to this separator
-    // when redirected / non-tty).
     let columns = "application,name,version,origin,size,description";
     let scope_arg = scope_flag(scope);
     let output = capture_stdout(
@@ -138,8 +118,6 @@ async fn list_scope(scope: InstallScope) -> Result<Vec<InstalledPackage>> {
             pkg.description = Some(description.to_string());
         }
         if !origin.is_empty() {
-            // Tuck origin into description tail for the detail view; the dedicated
-            // origin field would need a model change we leave for the detail phase.
             if let Some(d) = &mut pkg.description {
                 use std::fmt::Write as _;
                 let _ = write!(d, "  (remote: {origin})");
@@ -151,7 +129,6 @@ async fn list_scope(scope: InstallScope) -> Result<Vec<InstalledPackage>> {
     Ok(packages)
 }
 
-/// Available updates for one scope, keyed by application id.
 async fn available_updates(scope: InstallScope) -> Result<HashMap<String, Option<String>>> {
     let output = capture_stdout(
         "flatpak",
@@ -166,7 +143,6 @@ async fn available_updates(scope: InstallScope) -> Result<HashMap<String, Option
     .await
     .context(format!("flatpak update check {}", scope_flag(scope)))?;
 
-    // Tab-delimited: application_id\tversion
     let mut updates = HashMap::new();
     for line in output.lines() {
         let line = line.trim();
@@ -231,7 +207,6 @@ fn apply_scope_updates(
     }
 }
 
-/// Flag packages from one scope that have an available update.
 fn mark_updates(
     packages: &mut [InstalledPackage],
     scope: InstallScope,
@@ -251,7 +226,6 @@ fn mark_updates(
     }
 }
 
-/// Parse human sizes like "384.1 MB", "1.2 GB" into bytes.
 fn parse_size(size_str: &str) -> u64 {
     let mut parts = size_str.split_whitespace();
     let Some(number) = parts.next() else {

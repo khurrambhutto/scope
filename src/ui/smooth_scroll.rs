@@ -1,8 +1,3 @@
-//! Eased mouse-wheel scrolling for the package list. The list moves by the raw
-//! wheel delta, so each notch lands in one jump. This layer takes the wheel
-//! events first and eases the list toward a target one frame at a time. It
-//! stays out of the way while idle, and scrollbar drags use the same list state.
-
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -12,21 +7,15 @@ use gpui_kit::{
     ScrollDelta, ScrollWheelEvent, Styled as _, Window,
 };
 
-/// Share of the remaining distance covered each frame. At 60 fps this settles in about 0.3 s.
 const EASE: f32 = 0.2;
-/// Distance under which the animation snaps onto its target.
 const SETTLED: Pixels = px(0.5);
-/// How long after the last wheel event the list still counts as scrolling.
 const IDLE: Duration = Duration::from_millis(200);
-/// Pixels per wheel line. Trackpad deltas already arrive in pixels.
 const LINE_HEIGHT: Pixels = px(40.);
 
 #[derive(Clone)]
 pub(super) struct SmoothScroll {
     list: ListState,
-    /// Where the wheel is taking the list; `None` when no animation is running.
     target: Rc<Cell<Option<Pixels>>>,
-    /// When the wheel last moved the list.
     last_wheel: Rc<Cell<Option<Instant>>>,
 }
 
@@ -39,8 +28,6 @@ impl SmoothScroll {
         }
     }
 
-    /// An invisible layer that covers the list viewport. Place it before the
-    /// list in the children so the step runs before the list lays out.
     pub(super) fn layer(&self) -> AnyElement {
         let prepaint_state = self.clone();
         let paint_state = self.clone();
@@ -64,13 +51,10 @@ impl SmoothScroll {
         .into_any_element()
     }
 
-    /// True while the wheel is moving the list, so rows can skip hover styling
-    /// and stop flickering as they slide under the pointer.
     pub(super) fn is_scrolling(&self) -> bool {
         self.target.get().is_some() || self.last_wheel.get().is_some_and(|at| at.elapsed() < IDLE)
     }
 
-    /// Current top of the list in pixels.
     fn position(&self) -> Pixels {
         -self.list.scroll_px_offset_for_scrollbar().y
     }
@@ -105,7 +89,6 @@ impl SmoothScroll {
                 }
             }
         }
-        // Keep frames coming through the idle window so rows re-enable hover once it ends.
         if self.is_scrolling() {
             window.request_animation_frame();
         }

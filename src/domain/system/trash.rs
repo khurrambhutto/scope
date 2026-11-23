@@ -1,10 +1,3 @@
-//! Move user files to the freedesktop Trash instead of deleting them.
-//!
-//! `gio trash` is preferred because it follows the desktop's own trash rules.
-//! When it is missing or fails, the file is renamed into the home trash with a
-//! matching `.trashinfo` record. Files on another filesystem are never copied
-//! and deleted; that fails closed instead.
-
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -18,8 +11,6 @@ pub(crate) use checked::trash_checked_into;
 
 const GIO_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Move one validated file, directory, or symlink to the user's Trash.
-/// Callers must authorize the path and revalidate its ownership before calling.
 pub async fn trash(path: &Path) -> Result<()> {
     trash_with(path, Some(&super::abs("gio")), home_trash).await
 }
@@ -32,7 +23,6 @@ async fn trash_with(
     let metadata = std::fs::symlink_metadata(path)
         .with_context(|| format!("{} is no longer present", path.display()))?;
     validate_type(path, &metadata)?;
-    // The command runner takes UTF-8 argv; never substitute a lossy filename.
     if let (Some(display), Some(gio)) = (path.to_str(), gio) {
         if let Ok(out) = super::capture_output(gio, &["trash", "--", display], GIO_TIMEOUT).await {
             if out.success
@@ -96,7 +86,6 @@ fn trash_manually_from(path: &Path, trash: &Path, origin: &Path) -> Result<()> {
             format!("{name}.{attempt}")
         };
         let info_path = info.join(format!("{candidate}.trashinfo"));
-        // Reserving the info file first makes the chosen name unique.
         let mut record = match std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -151,7 +140,6 @@ fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
     .map_err(std::io::Error::from)
 }
 
-/// Percent-encode a path for `.trashinfo`, keeping `/` and unreserved bytes.
 fn encode_path(path: &Path) -> String {
     use std::os::unix::ffi::OsStrExt as _;
     let mut out = String::new();
@@ -165,14 +153,12 @@ fn encode_path(path: &Path) -> String {
     out
 }
 
-/// `YYYY-MM-DDThh:mm:ss` in UTC; the spec's local time is advisory only.
 fn deletion_date(now: std::time::SystemTime) -> String {
     let secs = now
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)
         .unwrap_or(0);
     let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
-    // Civil-from-days (Howard Hinnant), valid for the whole Unix era.
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
     let doe = z - era * 146_097;

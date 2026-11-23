@@ -1,8 +1,3 @@
-//! JetBrains Toolbox manager launcher.
-//!
-//! Toolbox-managed IDEs cannot be updated or uninstalled through Scope. This
-//! module only opens the manager's own desktop entry after validating it.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -14,11 +9,6 @@ const DESKTOP_ID: &str = "jetbrains-toolbox";
 const DESKTOP_FILE: &str = "jetbrains-toolbox.desktop";
 const LAUNCH_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Open the installed JetBrains Toolbox manager through its desktop entry.
-///
-/// The desktop entry is resolved using XDG application-directory precedence so
-/// a user override, including a hidden or invalid one, cannot be bypassed by a
-/// lower-precedence system launcher.
 pub async fn open() -> Result<(), String> {
     let launcher = manager_launcher_path()?;
     let gio = crate::domain::system::abs("gio");

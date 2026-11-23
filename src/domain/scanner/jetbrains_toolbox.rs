@@ -1,9 +1,3 @@
-//! Read-only JetBrains Toolbox scanner.
-//!
-//! Toolbox records its installed IDEs below its data directory.  We inspect
-//! only the small metadata files around those installations; this scanner never
-//! starts Toolbox or an IDE, and never traverses an IDE's bundled contents.
-
 use std::collections::{BTreeMap, HashSet};
 use std::env;
 use std::fs::{self, File};
@@ -25,7 +19,6 @@ const MAX_CHANNELS_PER_PRODUCT: usize = 64;
 const MAX_BUILDS_PER_CHANNEL: usize = 128;
 const MAX_CHANNEL_FILES: usize = 256;
 
-/// Discovers IDEs managed by a local JetBrains Toolbox installation.
 pub struct JetBrainsToolboxScanner {
     roots: Vec<PathBuf>,
 }
@@ -68,9 +61,6 @@ impl Scanner for JetBrainsToolboxScanner {
     }
 }
 
-/// Derive paths from the process environment without touching the filesystem.
-/// A relative `XDG_DATA_HOME` is intentionally ignored: XDG data homes must be
-/// absolute, and accepting one would make the source depend on the CWD.
 fn toolbox_root_candidates() -> Vec<PathBuf> {
     let Some(home) = env::var_os("HOME").map(PathBuf::from) else {
         return Vec::new();
@@ -87,8 +77,6 @@ fn toolbox_root_candidates() -> Vec<PathBuf> {
     candidates
 }
 
-/// Canonicalize existing roots so the normal XDG fallback and a symlinked XDG
-/// path cannot produce duplicate IDE rows.
 fn available_roots(candidates: Vec<PathBuf>) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
     candidates
@@ -158,9 +146,6 @@ fn scan_roots(candidates: Vec<PathBuf>) -> ScanReport {
     }
 }
 
-/// Inspect direct modern installations and the legacy
-/// `<product>/ch-*/<build>` layout. This deliberately uses fixed directory
-/// levels instead of walking recursively into IDE installations.
 fn collect_apps_root(
     apps_root: &Path,
     installations: &mut Vec<PathBuf>,
@@ -253,8 +238,6 @@ fn insert_if_installation(
     }
 }
 
-/// Older Toolbox settings point at the Toolbox base, whose `apps` child holds
-/// the legacy `<product>/ch-*/<build>` installation layout.
 fn legacy_apps_root(root: &Path, warnings: &mut Vec<String>) -> Option<PathBuf> {
     let settings = root.join(".settings.json");
     if !settings.is_file() {
@@ -303,7 +286,6 @@ fn legacy_apps_root(root: &Path, warnings: &mut Vec<String>) -> Option<PathBuf> 
     }
 }
 
-/// Channels are the authoritative record for modern custom installation roots.
 fn collect_channel_installations(
     root: &Path,
     installations: &mut Vec<PathBuf>,
@@ -463,8 +445,6 @@ fn required_field<'a>(value: &'a str, field: &str) -> Result<&'a str> {
         .ok_or_else(|| anyhow!("metadata field {field} was empty"))
 }
 
-/// Resolve only a simple relative metadata path, and verify that canonical
-/// resolution remains under the exact installation root.
 fn verified_relative_file(root: &Path, path: &Path, field: &str) -> Result<PathBuf> {
     if path.as_os_str().is_empty()
         || path.is_absolute()
@@ -501,9 +481,6 @@ fn read_json(path: &Path) -> Result<serde_json::Value> {
 }
 
 fn read_bounded(path: &Path, limit: u64) -> Result<Vec<u8>> {
-    // Check before opening so named pipes are rejected without blocking. Check
-    // the opened file again because the path can be replaced between the two
-    // operations.
     let metadata = fs::metadata(path)?;
     if !metadata.is_file() {
         return Err(anyhow!("path was not a regular file"));

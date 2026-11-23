@@ -211,8 +211,6 @@ pub(super) fn build(pkg: &InstalledPackage, roots: &Roots, claims: &Claims) -> C
             }
         }
     }
-    // Expose every kept/unknown candidate while removing overlapping authority.
-    // A selected parent would implicitly authorize an unreviewed child selection.
     for i in 0..plan.items.len() {
         if plan.items[..i]
             .iter()
@@ -359,9 +357,6 @@ fn associated_candidates(
     found
 }
 
-/// A reviewed rule replaces the exact-name search unless it only adds places.
-/// A Snap the catalog knows keeps its data in ~/snap, so a name search would
-/// only find another installation's folders.
 fn name_search(pkg: &InstalledPackage) -> bool {
     match catalog::rule(pkg) {
         Some(rule) => rule.name_match,

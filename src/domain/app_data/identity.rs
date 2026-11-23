@@ -88,8 +88,6 @@ pub(super) fn verify(path: &Path, roots: &Roots) -> Result<FileIdentity> {
         }
         ancestor = parent.parent();
     }
-    // Moving a directory containing a mount or a foreign-owned tree is not a
-    // reversible single-filesystem move. Bound the proof, just like measurement.
     if metadata.is_dir() {
         let started = Instant::now();
         for (count, entry) in walkdir::WalkDir::new(path)

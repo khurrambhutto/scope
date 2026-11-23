@@ -1,9 +1,3 @@
-//! Package-source scanners.
-//!
-//! One module per supported source. Each scanner implements [`Scanner`] and is
-//! run in parallel by [`scan_all_with_inventory`]. Installed rows are enriched
-//! and published while update checks continue, then the final state is emitted.
-
 pub mod appimage;
 pub mod apt;
 mod apt_desktop;
@@ -27,11 +21,6 @@ mod tests {
     use super::*;
     use crate::domain::package::{AppKind, PackageSource};
 
-    /// Smoke test that runs the real scanners on the live system. Asserts that
-    /// if a source is available it returns at least one package, and that the
-    /// merge step produces stable, unique keys. Ignored by default so `cargo
-    /// test` stays hermetic on machines without apt/snap/flatpak; run it with
-    /// `cargo test -- --ignored`.
     #[tokio::test]
     #[ignore = "runs the live package managers; run with `cargo test -- --ignored`"]
     async fn scan_all_runs_on_live_system() {
@@ -64,7 +53,6 @@ mod tests {
                 .count();
             assert!(fp > 0, "Flatpak available but no packages returned");
         }
-        // Enrichment smoke: at least some packages should carry display names.
         let enriched = pkgs.iter().filter(|p| p.display_name.is_some()).count();
         println!(
             "scan_all: {} packages, enriched={}, avail apt={}/snap={}/flatpak={}/appimage={}/steam={}",
@@ -184,18 +172,13 @@ mod tests {
 use crate::domain::desktop_entries::DesktopIndex;
 use crate::domain::package::{AppKind, InstalledPackage, PackageSource};
 
-/// A source-specific installed-package scanner.
 pub trait Scanner: Send + Sync {
-    /// Human source this scanner reports for.
     fn source(&self) -> PackageSource;
 
-    /// True when the backing package manager appears installed on this system.
     fn is_available(&self) -> Pin<Box<dyn Future<Output = bool> + Send + '_>>;
 
-    /// List installed packages without waiting for update services.
     fn scan(&self) -> Pin<Box<dyn Future<Output = Result<ScanReport>> + Send + '_>>;
 
-    /// Add installed owners of the shared desktop catalog before update discovery.
     fn scan_desktop_apps<'a>(
         &'a self,
         _report: &'a mut ScanReport,
@@ -204,7 +187,6 @@ pub trait Scanner: Send + Sync {
         Box::pin(async { Ok(()) })
     }
 
-    /// Enrich an inventory with update state without delaying its publication.
     fn check_updates<'a>(
         &'a self,
         _report: &'a mut ScanReport,
@@ -215,11 +197,6 @@ pub trait Scanner: Send + Sync {
 
 use std::pin::Pin;
 
-/// Result of one source's scan: the packages plus an optional non-fatal warning.
-///
-/// A warning records a partial failure (for example, one Flatpak scope failed
-/// while the other succeeded). It is surfaced to the UI as a source warning
-/// without discarding the packages that were found.
 #[derive(Debug, Default)]
 pub struct ScanReport {
     pub packages: Vec<InstalledPackage>,
@@ -235,7 +212,6 @@ impl ScanReport {
     }
 }
 
-/// Build the full set of scanners (in a stable order for predictable results).
 fn scanners() -> Vec<Box<dyn Scanner>> {
     vec![
         Box::new(apt::AptScanner),
@@ -252,18 +228,14 @@ fn scanners() -> Vec<Box<dyn Scanner>> {
     ]
 }
 
-/// Scan all sources, including update checks.
 #[cfg(test)]
 pub async fn scan_all() -> (Vec<InstalledPackage>, ScanAvailability) {
     scan_all_with_inventory(|_| {}).await
 }
 
-/// Publish the installed list before waiting for update services.
 pub async fn scan_all_with_inventory(
     on_inventory: impl FnOnce((Vec<InstalledPackage>, ScanAvailability)),
 ) -> (Vec<InstalledPackage>, ScanAvailability) {
-    // Overlap desktop discovery with source commands, keeping filesystem work
-    // off the shared current-thread async runtime.
     let desktop = tokio::task::spawn_blocking(|| {
         DesktopIndex::from_apps(crate::domain::desktop_entries::discover_desktop_apps())
     });
@@ -278,11 +250,6 @@ fn kind_rank(k: AppKind) -> u8 {
     }
 }
 
-/// Turn a scanner failure into a short, source-specific availability message.
-///
-/// `capture_stdout` reports a typed [`SystemError`], so a timeout reads as a
-/// timeout instead of an opaque command string. Any other error keeps its full
-/// `anyhow` context.
 fn scan_error_message(error: &anyhow::Error) -> String {
     match error.downcast_ref::<crate::domain::system::SystemError>() {
         Some(crate::domain::system::SystemError::Timeout { program, timeout }) => {
@@ -300,18 +267,12 @@ fn scan_error_message(error: &anyhow::Error) -> String {
     }
 }
 
-/// Apply desktop-entry metadata to a package (display name, icon, categories...).
 fn enrich(pkg: &mut InstalledPackage, desktop: &DesktopIndex) {
     if let Some(app) = desktop.lookup_package(pkg) {
         if pkg.display_name.is_none() {
             pkg.display_name = Some(app.name.clone());
         }
         if pkg.icon.is_none() {
-            // `app.icon` is the raw `Icon=` value from the .desktop entry: a
-            // theme name (e.g. "firefox") or an absolute path. Resolve it to a
-            // real file and wrap it in a `scope-icon://` URL the webview can
-            // load directly. Unresolved names stay `None` and the frontend
-            // falls back to initials.
             if let Some(name) = app.icon.as_deref() {
                 if let Some(path) = desktop.resolve_icon_for_app(name, app.executable.as_deref()) {
                     pkg.icon = Some(crate::domain::icons::icon_url(&path));
@@ -325,10 +286,6 @@ fn enrich(pkg: &mut InstalledPackage, desktop: &DesktopIndex) {
             pkg.categories = Some(app.categories.join(", "));
         }
         pkg.terminal = app.terminal;
-        // Steam classification comes from local binary appinfo metadata.
-        // JetBrains Toolbox records each IDE as a GUI app in validated product
-        // metadata, so a `Terminal=true` launcher must not hide it by changing
-        // its scanner-provided classification.
         if !matches!(
             pkg.source,
             PackageSource::Steam | PackageSource::JetBrainsToolbox
@@ -342,7 +299,6 @@ fn enrich(pkg: &mut InstalledPackage, desktop: &DesktopIndex) {
     }
 }
 
-/// Per-source availability and search dirs reported to the UI.
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct ScanAvailability {
     #[serde(default)]

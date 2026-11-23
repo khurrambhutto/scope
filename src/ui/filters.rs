@@ -1,5 +1,3 @@
-//! Filter enums and the header filter bar: search, view toggle, selects, rescan.
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     button::{Button, ButtonCustomVariant, ButtonVariants},
@@ -16,8 +14,6 @@ use crate::theme::{self, border, elev2, text, text_dim, text_faint};
 
 use super::app_view::{act, ScopeApp};
 use super::widgets::{menu_item, select_widget, view_toggle_button};
-
-// ---- Filters ---------------------------------------------------------------
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum ViewMode {
@@ -137,17 +133,12 @@ impl ScopeApp {
             )
     }
 
-    /// Kit search field: magnifier prefix, cleanable input, live result
-    /// count suffix. The query state lives in [`ScopeApp::search_input`];
-    /// typing emits `InputEvent::Change`, which re-renders the list.
     fn search_box(&self, _cx: &mut Context<Self>) -> impl IntoElement {
         let shown = self.packages.entries.len();
         let count = format!("{shown} result{}", if shown == 1 { "" } else { "s" });
         InputGroup::new("scope-search")
             .focus_ring(false)
             .max_w(rems(20.))
-            // Left edge lines up with the list icons below: filter bar
-            // padding (32) + row padding (12).
             .ml(px(12.))
             .h(px(34.))
             .rounded_full()

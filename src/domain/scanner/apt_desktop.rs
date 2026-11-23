@@ -1,5 +1,3 @@
-//! Installed APT owners of visible desktop launchers, including automatic installs.
-
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -25,7 +23,6 @@ pub(super) async fn extend(report: &mut ScanReport, apps: &[&DesktopApp]) -> Res
         let output = capture_output_env("dpkg-query", &args, &[("LC_ALL", "C")], SCAN_TIMEOUT)
             .await
             .context("read desktop package ownership")?;
-        // dpkg-query returns 1 when any launcher has no package owner.
         if !output.success && output.exit_code != Some(1) {
             bail!("Desktop package ownership failed: {}", output.stderr.trim());
         }

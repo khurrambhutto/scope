@@ -1,4 +1,3 @@
-//! Bounded native actions for reviewed, current-user application data.
 use std::future::Future;
 use std::time::Duration;
 

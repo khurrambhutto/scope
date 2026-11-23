@@ -1,7 +1,3 @@
-//! Reviewed associations. Every place is an exact path an app documents or was
-//! observed to create, never a fuzzy match. A rule applies only to the install
-//! types that write to the normal home directories; strict Snaps keep data in
-//! `~/snap/<name>` and Flatpaks in `~/.var/app/<id>`.
 use std::path::{Path, PathBuf};
 
 use super::identity::Roots;
@@ -21,7 +17,6 @@ pub(super) enum Base {
     State,
 }
 
-/// What a place holds. Caches regenerate; data can be personal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind {
     Data,
@@ -103,24 +98,16 @@ pub(super) const fn home_cache(path: &'static str) -> Place {
 }
 
 pub(super) struct Rule {
-    /// Lowercase package IDs, AppImage stems, command names, or app IDs.
     pub aliases: &'static [&'static str],
-    /// Install types whose files land in the places below.
     pub sources: &'static [PackageSource],
     pub places: &'static [Place],
-    /// Commands whose running processes write the places.
     pub commands: &'static [&'static str],
     pub evidence: &'static str,
-    /// Data may hold accounts, history, chats, or hand-written settings, so it
-    /// always needs a separate selection. Caches may still default selected.
     pub sensitive: bool,
-    /// Also offer exact-name matches, for apps whose rule only adds the
-    /// oddly named places a name search cannot find.
     pub name_match: bool,
 }
 
 impl Rule {
-    /// Whether one of this rule's places is, contains, or sits inside `path`.
     pub fn names_path(&self, roots: &Roots, path: &Path) -> bool {
         self.places.iter().any(|place| {
             let named = place.resolve(roots);
@@ -129,13 +116,11 @@ impl Rule {
     }
 }
 
-/// Unsandboxed installs: APT packages, AppImages, and verified extracted apps.
 pub(super) const HOST: &[PackageSource] = &[
     PackageSource::Apt,
     PackageSource::AppImage,
     PackageSource::Desktop,
 ];
-/// As [`HOST`], plus classic Snaps, which also write normal home paths.
 pub(super) const HOST_AND_CLASSIC_SNAP: &[PackageSource] = &[
     PackageSource::Apt,
     PackageSource::Snap,
@@ -162,13 +147,10 @@ fn rules() -> impl Iterator<Item = &'static Rule> {
         .chain(xdg_ninja::RULES.iter())
 }
 
-/// The rule for this installation, when its install type writes the places.
 pub(super) fn rule(pkg: &InstalledPackage) -> Option<&'static Rule> {
     known(pkg).filter(|rule| rule.sources.contains(&pkg.source))
 }
 
-/// The rule naming this installation, whatever its install type. Ownership
-/// checks use it so a sandboxed copy still claims the app's shared names.
 pub(super) fn known(pkg: &InstalledPackage) -> Option<&'static Rule> {
     let ids = identities(pkg);
     rules().find(|rule| ids.iter().any(|id| rule.aliases.contains(&id.as_str())))

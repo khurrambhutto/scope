@@ -1,12 +1,3 @@
-//! Update discovery from the update information embedded in an AppImage.
-//!
-//! Like Gear Lever, Scope reads `.upd_info` and supports the two transports
-//! publishers actually use: `gh-releases-zsync` (GitHub releases) and `zsync`
-//! (a fixed manifest URL). A newer release is detected by comparing the
-//! installed file's digest with the digest the publisher's zsync manifest or
-//! GitHub asset reports; a release without a digest is an unavailable check,
-//! never "up to date". Users cannot type sources; only embedded data is used.
-
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
@@ -19,17 +10,12 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(20);
 const CHECK_BUDGET: Duration = Duration::from_secs(30);
 const WORKERS: usize = 2;
 
-/// A newer AppImage the publisher released, resolved during a scan.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppImageUpdate {
-    /// HTTPS URL of the new AppImage.
     pub download_url: String,
-    /// Digest the downloaded file must match before it is installed.
     pub digest: Digest,
-    /// Release tag, when the source has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release: Option<String>,
-    /// Human description of where the update comes from.
     pub source: String,
 }
 
@@ -49,7 +35,6 @@ impl Digest {
     }
 }
 
-/// A parsed `.upd_info` transport.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Source {
     GitHub {
@@ -109,8 +94,6 @@ impl Source {
     }
 }
 
-/// Check every managed AppImage with update information, two at a time,
-/// within one overall budget.
 pub async fn check_all(packages: &mut [InstalledPackage]) {
     let mut tasks = tokio::task::JoinSet::new();
     let mut pending: Vec<usize> = Vec::new();
@@ -177,7 +160,6 @@ pub async fn check_all(packages: &mut [InstalledPackage]) {
     }
 }
 
-/// Resolve the newest release and report it when its digest differs.
 pub async fn check(installation: &super::AppImageInstallation) -> Result<Option<AppImageUpdate>> {
     let info = installation
         .update_info
@@ -192,10 +174,8 @@ pub async fn check(installation: &super::AppImageInstallation) -> Result<Option<
     Ok((!candidate.installed_matches(&digests)).then_some(candidate.update))
 }
 
-/// The latest release plus what identifies the installed file as current.
 struct Candidate {
     update: AppImageUpdate,
-    /// Digests the publisher reported for the latest file.
     published: Vec<Digest>,
 }
 
@@ -327,8 +307,6 @@ async fn github(
     })
 }
 
-/// Pick the asset matching the update pattern, preferring this machine's
-/// architecture when the pattern matches several.
 fn pick_asset<'a>(assets: &'a [Asset], pattern: &str) -> Option<&'a Asset> {
     let matches: Vec<&Asset> = assets
         .iter()
@@ -352,7 +330,6 @@ fn pick_asset<'a>(assets: &'a [Asset], pattern: &str) -> Option<&'a Asset> {
         .copied()
 }
 
-/// `*` and `?` wildcard match, as AppImageUpdate uses for asset names.
 fn glob_match(pattern: &str, name: &str) -> bool {
     let (p, n): (Vec<char>, Vec<char>) = (pattern.chars().collect(), name.chars().collect());
     let (mut pi, mut ni, mut star, mut mark) = (0, 0, None, 0);
@@ -403,7 +380,6 @@ impl ZsyncHeader {
         Ok(Self { sha1, url })
     }
 
-    /// The file URL, resolved against the manifest URL like Gear Lever.
     fn download_url(&self, manifest: &str) -> Result<String> {
         let base = url::Url::parse(manifest)?;
         let resolved = match &self.url {
@@ -439,8 +415,6 @@ async fn fetch(url: &str) -> Result<String> {
     .await?)
 }
 
-/// Fetch only the start of a zsync manifest; its header precedes the block
-/// checksums.
 async fn fetch_head(url: &str) -> Result<String> {
     Ok(crate::domain::system::capture_stdout(
         "curl",

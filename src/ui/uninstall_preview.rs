@@ -1,5 +1,3 @@
-//! The same reviewed uninstall effects and data choices for every source.
-
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::prelude::*;
 use gpui_kit::{div, px, AnyElement, FontWeight, WeakEntity};
@@ -15,8 +13,6 @@ pub(super) fn body(
     selected: &[String],
 ) -> AnyElement {
     let mut content = div().flex().flex_col().gap(px(6.));
-    // App files always go with the app, so only effects the user could not
-    // otherwise expect are listed: other APT packages and tool notes.
     for effect in side_effects(plan) {
         content = content.child(note(effect).mt(px(10.)));
     }

@@ -1,17 +1,7 @@
-//! Pure directory classification for the disk usage tree.
-//!
-//! Children inherit their parent's category and rebuildable flag unless a rule
-//! matches. Nothing here touches the filesystem except [`XdgDirs::current`].
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-/// Coarse category shown for a directory or file in the disk view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-///
-/// Labels follow the names Linux already uses: the XDG user folders
-/// (Documents, Downloads, Pictures, Videos, Music) plus the buckets common to
-/// desktop storage screens (Apps, Developer, Cache, Trash, System, Other).
 pub enum DiskCategory {
     Apps,
     Documents,
@@ -27,7 +17,6 @@ pub enum DiskCategory {
 }
 
 impl DiskCategory {
-    /// Every category, in display order.
     pub const ALL: [DiskCategory; 11] = [
         DiskCategory::Apps,
         DiskCategory::Documents,
@@ -42,7 +31,6 @@ impl DiskCategory {
         DiskCategory::Other,
     ];
 
-    /// Short human label.
     pub fn label(self) -> &'static str {
         match self {
             DiskCategory::Apps => "Apps",
@@ -60,7 +48,6 @@ impl DiskCategory {
     }
 }
 
-/// Resolved XDG locations used by the path rules.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct XdgDirs {
     pub cache: PathBuf,
@@ -82,7 +69,6 @@ const USER_DIR_KEYS: [(&str, &str); 6] = [
 ];
 
 impl XdgDirs {
-    /// Resolves the XDG directories from the environment and `~/.config/user-dirs.dirs`.
     pub fn current(home: &Path) -> Self {
         let cache = absolute_env("XDG_CACHE_HOME").unwrap_or_else(|| home.join(".cache"));
         let config = absolute_env("XDG_CONFIG_HOME").unwrap_or_else(|| home.join(".config"));
@@ -90,7 +76,6 @@ impl XdgDirs {
         Self::from_user_dirs(home, cache, user_dirs.as_deref())
     }
 
-    /// Builds the directories from an explicit cache root and optional `user-dirs.dirs` text.
     pub fn from_user_dirs(home: &Path, cache: PathBuf, user_dirs: Option<&str>) -> Self {
         let parsed = user_dirs
             .map(|text| parse_user_dirs(text, home))
@@ -119,10 +104,6 @@ fn absolute_env(name: &str) -> Option<PathBuf> {
         .filter(|path| path.is_absolute())
 }
 
-/// Parses `XDG_*_DIR="..."` lines, expanding `$HOME` and `${HOME}`.
-///
-/// Entries that are not absolute after expansion (including the disabled
-/// `$HOME`-only form) are dropped so the caller falls back to the default.
 pub fn parse_user_dirs(text: &str, home: &Path) -> HashMap<String, PathBuf> {
     let home_text = home.to_string_lossy();
     let mut dirs = HashMap::new();
@@ -150,11 +131,6 @@ pub fn parse_user_dirs(text: &str, home: &Path) -> HashMap<String, PathBuf> {
     dirs
 }
 
-/// Classifies one directory from its parent's category, its path and name.
-///
-/// Returns the category, whether the directory is rebuildable, and the owning
-/// app or game name when a rule identifies one. Paths outside `home` are
-/// always [`DiskCategory::System`].
 pub fn classify_dir(
     home: &Path,
     xdg: &XdgDirs,
@@ -261,7 +237,6 @@ fn path_rule(
     None
 }
 
-/// True for a directory directly inside a `steamapps/common` folder.
 fn is_steam_common_child(path: &Path) -> bool {
     let Some(parent) = path.parent() else {
         return false;

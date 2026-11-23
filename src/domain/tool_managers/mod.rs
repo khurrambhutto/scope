@@ -1,6 +1,3 @@
-//! User-owned tool environments and tracked Cargo installations.
-//! Inventory, operations, and inspection share the same installation identity.
-
 mod cargo;
 mod javascript;
 mod javascript_commands;
@@ -28,7 +25,6 @@ use std::{
     time::Duration,
 };
 
-/// Captured context and receipt identity. All fields come from local inventory.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ToolInstallation {
     pub source: PackageSource,
@@ -95,8 +91,6 @@ pub fn manager_name(source: PackageSource) -> &'static str {
     }
 }
 
-/// Manager inventories contain large command/receipt futures. Heap-own those
-/// states here so preview, verification and apply do not inline them recursively.
 pub fn inventory(
     source: PackageSource,
 ) -> futures::future::BoxFuture<'static, Result<Vec<InstalledPackage>>> {
@@ -204,7 +198,6 @@ pub(super) fn home() -> Result<PathBuf> {
         .ok_or_else(|| anyhow::anyhow!("User home is unavailable"))
 }
 
-/// Read only bounded metadata, never an unbounded environment or executable.
 pub(super) async fn read(path: &Path) -> Result<String> {
     use tokio::io::AsyncReadExt;
     let file = tokio::fs::File::open(path)
@@ -280,7 +273,6 @@ mod live_tests;
 #[cfg(test)]
 mod tests;
 
-/// JavaScript scopes are package identities, never executable path components.
 pub fn validate_package_name(source: PackageSource, name: &str) -> Result<()> {
     if matches!(source, PackageSource::Npm | PackageSource::Bun) {
         if let Some(scoped) = name.strip_prefix('@') {

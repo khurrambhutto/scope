@@ -1,6 +1,3 @@
-//! Client-side title bar. GNOME on Wayland ships no server-side decorations, so
-//! the app draws its own controls; GPUI drives them through `Window` methods.
-
 use gpui_kit::prelude::*;
 use gpui_kit::{
     div, img, px, svg, FontWeight, ImageSource, MouseButton, Pixels, Resource, Window,
@@ -9,8 +6,6 @@ use gpui_kit::{
 
 use crate::theme::{danger, elev2, text, text_dim};
 
-// Title-bar-sized copy of the brand mark: GPUI rasters SVGs at 2x their
-// intrinsic size, so a 512px source would be crushed into the 28px slot.
 const LOGO: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/scope-logo.svg");
 const ICON_MIN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/win-min.svg");
 const ICON_MAX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/win-max.svg");
@@ -45,12 +40,6 @@ pub(super) fn title_bar(
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                // `Resource::Embedded` (not a bare `&str`): GPUI treats a plain
-                // string path as a URI and tries an HTTP fetch, which fails
-                // silently. Embedded goes through our `AssetSource`, which
-                // serves the bytes compiled into the binary on any machine.
-                // `svg()` is wrong here — it tints everything monochrome and
-                // would flatten the multicolor mark into a white disc.
                 .child(
                     img(ImageSource::Resource(Resource::Embedded(LOGO.into())))
                         .size(px(28.))
@@ -68,17 +57,12 @@ pub(super) fn title_bar(
             div()
                 .id("titlebar-navigation")
                 .flex_none()
-                // Tabs are controls, so presses must not start a window drag.
                 .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
                     cx.stop_propagation();
                 })
                 .child(navigation),
         )
-        .child(
-            // Balance the brand column so navigation stays centered while
-            // window controls are anchored independently to the corner.
-            div().flex_1().min_w(px(120.)),
-        )
+        .child(div().flex_1().min_w(px(120.)))
         .child(
             div()
                 .absolute()
@@ -148,7 +132,6 @@ pub(super) fn window_control_button(
         .id(id)
         .group(id)
         .window_control_area(area)
-        // Keep the press from bubbling to the title bar's window-move handler.
         .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
             cx.stop_propagation();
         })
@@ -162,9 +145,6 @@ pub(super) fn window_control_button(
         .cursor_pointer()
         .hover(move |this| this.bg(hover_bg))
         .child(
-            // `Svg` reads the colour from its own computed style, not the
-            // cascaded text style, so it is set here and brightened through the
-            // button's hover group.
             svg()
                 .path(icon)
                 .size(px(13.))

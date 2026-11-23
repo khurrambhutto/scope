@@ -1,12 +1,3 @@
-//! Install an opened AppImage the way Gear Lever does.
-//!
-//! The file moves into `~/AppImages` under a name derived from its launcher
-//! (`Demo App` becomes `demo_app.appimage`), its icon is saved as
-//! `~/AppImages/.icons/demo_app.<ext>`, and its launcher is rewritten into the
-//! user's applications directory as `demo_app.desktop`. Installing an app that
-//! is already integrated under the same name replaces it in place, keeping
-//! its file name, launcher, and launch settings.
-
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Context, Result};
@@ -17,7 +8,6 @@ use super::extract::{self, Metadata};
 use super::transaction::{self, PreparedFile};
 use super::{managed, AppImageInstallation, Roots};
 
-/// Everything the install preview showed, checked again before applying.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InstallPlan {
     pub source: PathBuf,
@@ -33,17 +23,14 @@ pub struct InstallPlan {
     pub launcher: PathBuf,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<PathBuf>,
-    /// The integrated app this install replaces, when names match.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replaces: Option<Box<AppImageInstallation>>,
-    /// Remove the opened file once its copy is in place (Gear Lever's move).
     pub move_source: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_source: Option<String>,
     pub notes: Vec<String>,
 }
 
-/// Inspect an opened AppImage and plan its integration.
 pub async fn preview(source: &Path) -> Result<InstallPlan> {
     let roots = Roots::current()?;
     let source = std::path::absolute(source)?;
@@ -86,8 +73,6 @@ pub async fn preview(source: &Path) -> Result<InstallPlan> {
             .as_deref()
             .is_some_and(|name| name.eq_ignore_ascii_case(&meta.name))
         {
-            // An integration that no longer verifies is left alone; the new
-            // copy installs under a fresh name instead.
             if let Ok(existing) = managed::installation(&roots, path, integration) {
                 replaces = Some(Box::new(existing));
             }
@@ -187,8 +172,6 @@ pub async fn preview(source: &Path) -> Result<InstallPlan> {
     })
 }
 
-/// Gear Lever's naming: the launcher name, lowercased, spaces to `_`, other
-/// special characters dropped, then `_<version>` or `_<n>` on collisions.
 fn free_names(roots: &Roots, meta: &Metadata) -> Result<(PathBuf, PathBuf)> {
     let base = slug(&meta.name);
     let mut candidates = vec![base.clone()];
@@ -224,7 +207,6 @@ pub fn slug(name: &str) -> String {
     }
 }
 
-/// The plan is stale when the opened file changed since the preview.
 pub fn revalidate(plan: &InstallPlan) -> Result<()> {
     if super::identity(&plan.source)? != (plan.source_size, plan.source_modified_ns) {
         bail!("The AppImage changed since the preview. Open it again.");
@@ -286,7 +268,6 @@ pub(super) struct Target<'a> {
     pub replaces: Option<&'a AppImageInstallation>,
 }
 
-/// Place a verified AppImage, its icon, and its launcher.
 pub(super) async fn integrate(
     roots: &Roots,
     source: &Path,
@@ -361,7 +342,6 @@ pub(super) async fn integrate(
         } else if super::hashes::compute(&source)?.sha256 != expected {
             bail!("The AppImage changed since the preview. Open it again.");
         }
-        // Copying can take time. Refuse a replaced file or retargeted launcher.
         if let Some(existing) = &replaces {
             managed::verify(&roots_for_commit, existing)?;
             if Some(super::identity(&existing.launcher)?) != launcher_identity {

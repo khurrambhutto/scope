@@ -1,9 +1,3 @@
-//! Find and verify AppImages integrated by Scope or Gear Lever.
-//!
-//! Accept a direct `Exec` into `~/AppImages`, with a matching `TryExec` when
-//! present. Apps can rewrite their launchers and drop Gear Lever's extra keys.
-//! Collect every launcher that runs the file so removal leaves no broken entries.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -12,7 +6,6 @@ use anyhow::{bail, Context, Result};
 use super::desktop::{self, unescape, DesktopFile};
 use super::{AppImageInstallation, Roots};
 
-/// Launcher facts for one integrated AppImage.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Integration {
     pub launcher: PathBuf,
@@ -21,7 +14,6 @@ pub struct Integration {
     pub version: Option<String>,
 }
 
-/// Map each integrated AppImage path to its launchers.
 pub fn discover(roots: &Roots) -> HashMap<PathBuf, Integration> {
     let mut candidates: HashMap<PathBuf, Vec<(PathBuf, DesktopFile)>> = HashMap::new();
     let Ok(entries) = std::fs::read_dir(&roots.applications) else {
@@ -44,7 +36,6 @@ pub fn discover(roots: &Roots) -> HashMap<PathBuf, Integration> {
         .into_iter()
         .filter_map(|(target, mut candidates)| {
             let stem = target.file_stem()?.to_string_lossy().into_owned();
-            // Gear Lever names the launcher after the AppImage file.
             candidates.sort_by_key(|(path, _)| {
                 (
                     path.file_stem()
@@ -96,7 +87,6 @@ fn launcher_target(roots: &Roots, file: &DesktopFile) -> Option<PathBuf> {
     Some(program)
 }
 
-/// Build the installation record for an integrated AppImage.
 pub fn installation(
     roots: &Roots,
     path: &Path,
@@ -124,8 +114,6 @@ pub fn installation(
     })
 }
 
-/// Icons in `~/AppImages/.icons` named after the AppImage, as Gear Lever
-/// writes them, plus the launcher's `Icon=` when it points into that folder.
 fn icons(roots: &Roots, path: &Path, launcher: &Path) -> Vec<PathBuf> {
     let icons_dir = roots.icons();
     if icons_dir.canonicalize().ok() != Some(roots.appimages.join(".icons")) {
@@ -164,7 +152,6 @@ fn icons(roots: &Roots, path: &Path, launcher: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// Re-check, right before acting, that the scanned integration still holds.
 pub fn verify(roots: &Roots, installation: &AppImageInstallation) -> Result<()> {
     roots.verify_owned_file(&installation.path)?;
     if super::identity(&installation.path)? != (installation.size, installation.modified_ns) {

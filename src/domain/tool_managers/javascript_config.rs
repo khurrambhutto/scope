@@ -1,4 +1,3 @@
-//! Resolve global roots without consulting a project's dependency tree.
 use super::{fingerprint, home, query, read};
 use crate::domain::{package::PackageSource, system};
 use anyhow::{bail, Context, Result};
@@ -52,7 +51,6 @@ pub(super) async fn discover(source: PackageSource, manager: &Path) -> Result<Gl
     if !root.is_absolute() || !bin.is_absolute() {
         bail!("Global installation paths must be absolute");
     }
-    // Hash settings, including credentials, without exposing their contents in DTOs or previews.
     let mut configs = vec![user_home.join(".npmrc"), root.join(".npmrc")];
     if source == PackageSource::Npm {
         configs.push(root.join("etc/npmrc"));

@@ -1,4 +1,3 @@
-//! Native registry resolution keeps npm version ranges and Bun tags out of Rust's Cargo parser.
 use super::{home, query_installation, ToolInstallation, UpdateRecipe};
 use crate::domain::{
     package::{InstalledPackage, PackageSource},
@@ -51,7 +50,6 @@ pub(super) async fn candidate(
             Duration::from_secs(30),
         )
         .await?;
-        // npm deliberately exits 1 when it finds outdated packages; only valid metadata is usable.
         if !matches!(output.exit_code, Some(0 | 1)) {
             bail!("npm update check failed");
         }

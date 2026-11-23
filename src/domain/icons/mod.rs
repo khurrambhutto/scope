@@ -1,41 +1,16 @@
-//! Linux icon-theme resolution and a narrow URI-scheme protocol for serving
-//! resolved icons to the webview.
-//!
-//! This module turns the `Icon=` value found in a `.desktop` entry (usually a
-//! theme name such as `firefox`, sometimes an absolute path) into a real on-disk
-//! image path, following the freedesktop.org Icon Theme Specification closely
-//! enough for desktop use:
-//!
-//! 1. If the value is an absolute path, use it directly (with extension fallback).
-//! 2. Otherwise search the current GTK icon theme, then `hicolor`, walking
-//!    `Inherits=` parent chains declared in each theme's `index.theme`.
-//! 3. Finally fall back to `/usr/share/pixmaps/<name>.<ext>`.
-//!
-//! Architecture borrowed from the local `klauncher` reference
-//! (`src-tauri/src/platform/linux/icon_resolver.rs`), adapted for Scope and
-//! renamed so the module path matches the project layout in `AGENTS.md`.
-//!
-//! The frontend never receives broad filesystem access. It only ever gets
-//! `scope-icon://localhost/<absolute-path>` URLs produced here, and the
-//! Tauri shell's `scope-icon` protocol (GPUI decodes them via `backend::icon_path`)
-//! serves exactly those resolved paths.
-
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Prefer scalable artwork, then raster sizes suitable for list and dialog icons.
 const ICON_SIZES: &[&str] = &[
     "scalable", "128x128", "64x64", "48x48", "32x32", "24x24", "22x22", "16x16", "256x256",
     "512x512",
 ];
 
-/// File extensions tried, in priority order. SVG renders crisply at any size.
 const ICON_EXTENSIONS: &[&str] = &["svg", "png", "xpm"];
 
-/// Icon lookup state for one inventory scan.
 pub struct IconResolver {
     roots: Vec<PathBuf>,
     theme: Option<String>,
@@ -212,7 +187,6 @@ impl IconResolver {
     }
 }
 
-// If a directory cannot be fully indexed, retain direct lookup as a fallback.
 fn directory_names(path: &Path) -> Option<HashSet<OsString>> {
     let mut names = HashSet::new();
     for (index, entry) in fs::read_dir(path).ok()?.enumerate() {
@@ -224,8 +198,6 @@ fn directory_names(path: &Path) -> Option<HashSet<OsString>> {
     Some(names)
 }
 
-/// Absolute `Icon=` values: use the file as-is, or try common extensions when
-/// the given path has none / does not exist.
 fn resolve_absolute_icon(path: &Path) -> Option<PathBuf> {
     if path.is_file() {
         return Some(path.to_path_buf());
@@ -245,7 +217,6 @@ fn resolve_absolute_icon(path: &Path) -> Option<PathBuf> {
 fn collect_base_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
 
-    // User themes take priority over system themes.
     if let Some(data_home) = env::var_os("XDG_DATA_HOME") {
         dirs.push(PathBuf::from(data_home).join("icons"));
     } else if let Some(home) = env::var_os("HOME") {
@@ -270,8 +241,6 @@ fn collect_base_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-/// Detect the active GTK icon theme name. Best-effort: falls back to none
-/// (which leaves `hicolor` as the only searched theme).
 fn detect_icon_theme(base_dirs: &[PathBuf]) -> Option<String> {
     if let Ok(output) = std::process::Command::new("gsettings")
         .args(["get", "org.gnome.desktop.interface", "icon-theme"])
@@ -305,7 +274,6 @@ fn detect_icon_theme(base_dirs: &[PathBuf]) -> Option<String> {
     None
 }
 
-/// Application directories and inherited themes from one metadata read.
 fn theme_metadata(content: &str) -> (Vec<String>, Vec<String>) {
     let mut section = "";
     let mut declared = Vec::new();
@@ -349,7 +317,6 @@ fn theme_metadata(content: &str) -> (Vec<String>, Vec<String>) {
     (declared, parents)
 }
 
-/// Last-resort fallback: legacy `/usr/share/pixmaps/<name>.<ext>` icons.
 fn lookup_in_pixmaps(icon_name: &str) -> Option<PathBuf> {
     lookup_in_pixmaps_at(icon_name, Path::new("/usr/share/pixmaps"))
 }
@@ -370,8 +337,6 @@ fn lookup_in_pixmaps_at(icon_name: &str, pixmaps: &Path) -> Option<PathBuf> {
     None
 }
 
-/// MIME type for an icon path, used by the `scope-icon://` protocol handler.
-/// Tauri shell uses this; GPUI loads icon files directly via `backend::icon_path`.
 #[allow(dead_code)]
 pub fn mime_for_path(path: &str) -> &'static str {
     let lower = path.to_lowercase();
@@ -396,19 +361,11 @@ pub fn mime_for_path(path: &str) -> &'static str {
     }
 }
 
-/// Build the webview-facing URL for a resolved icon path.
-///
-/// Returns `scope-icon://localhost/<percent-encoded-path>`. The path is
-/// percent-encoded so spaces / non-ASCII never break URL parsing; the protocol
-/// handler decodes it back to a filesystem path before reading.
 pub fn icon_url(path: &Path) -> String {
     let encoded = percent_encode_path(&path.to_string_lossy());
     format!("scope-icon://localhost{encoded}")
 }
 
-/// Minimal percent-encoder for a path component, sufficient for icon paths.
-/// Encodes everything outside the small "unreserved + path" set, including
-/// spaces and non-ASCII bytes (as UTF-8 percent-escapes).
 fn percent_encode_path(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     for &byte in input.as_bytes() {

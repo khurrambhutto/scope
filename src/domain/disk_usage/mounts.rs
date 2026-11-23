@@ -1,13 +1,6 @@
-//! Mount table parsing and the rules for which mounts the disk walk descends into.
-//!
-//! Same-filesystem is decided by mount source and filesystem type, not by
-//! `st_dev`: Btrfs subvolumes such as `/home` report different device numbers
-//! while living on the same filesystem.
-
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-/// One line of `/proc/self/mountinfo`, reduced to what the walker needs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MountEntry {
     pub mount_point: PathBuf,
@@ -15,7 +8,6 @@ pub struct MountEntry {
     pub source: String,
 }
 
-/// Filesystem types that are never descended into.
 const VIRTUAL_FS: &[&str] = &[
     "proc",
     "sysfs",
@@ -48,14 +40,12 @@ const VIRTUAL_FS: &[&str] = &[
     "nfs4",
 ];
 
-/// Reads and parses the current process's mount table. Empty on failure.
 pub fn read_mounts() -> Vec<MountEntry> {
     std::fs::read_to_string("/proc/self/mountinfo")
         .map(|text| parse_mountinfo(&text))
         .unwrap_or_default()
 }
 
-/// Parses `mountinfo` text. Malformed lines are skipped.
 pub fn parse_mountinfo(text: &str) -> Vec<MountEntry> {
     text.lines().filter_map(parse_line).collect()
 }
@@ -73,7 +63,6 @@ fn parse_line(line: &str) -> Option<MountEntry> {
     })
 }
 
-/// Decodes the `\NNN` octal escapes mountinfo uses for spaces, tabs and backslashes.
 fn unescape_octal(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -101,22 +90,14 @@ fn octal_escape(window: Option<&[u8]>) -> Option<u8> {
     u8::try_from(value).ok()
 }
 
-/// True for filesystems that are never walked (virtual, pseudo, network, FUSE).
 pub fn is_virtual_fs(fs_type: &str) -> bool {
     VIRTUAL_FS.contains(&fs_type) || fs_type.starts_with("fuse.")
 }
 
-/// Decides whether a mount point is skipped.
-///
-/// Skipped when the filesystem is virtual or network-backed, or when its source
-/// differs from the source of the filesystem holding the scan root. With no known
-/// root source only the filesystem type is checked.
 pub fn should_skip_mount(entry: &MountEntry, root_source: Option<&str>) -> bool {
     is_virtual_fs(&entry.fs_type) || root_source.is_some_and(|source| source != entry.source)
 }
 
-/// The mount that holds `path`: the longest mount point that prefixes it.
-/// Later entries win ties, matching overmounts.
 pub fn mount_for<'a>(mounts: &'a [MountEntry], path: &Path) -> Option<&'a MountEntry> {
     let mut best: Option<&MountEntry> = None;
     for entry in mounts {
@@ -133,8 +114,6 @@ pub fn mount_for<'a>(mounts: &'a [MountEntry], path: &Path) -> Option<&'a MountE
     best
 }
 
-/// Whether the block device under `path` reports itself as rotational.
-/// Any failure counts as solid state. Partitions fall back to their parent device.
 pub fn device_is_rotational(path: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     let Ok(meta) = std::fs::metadata(path) else {
@@ -153,7 +132,6 @@ pub fn device_is_rotational(path: &Path) -> bool {
     .is_some_and(|value| value.trim() == "1")
 }
 
-/// Mount points indexed for the walker, with the root filesystem source of each scan.
 #[derive(Clone, Debug, Default)]
 pub struct MountTable {
     by_point: HashMap<PathBuf, MountEntry>,
@@ -162,7 +140,6 @@ pub struct MountTable {
 }
 
 impl MountTable {
-    /// Indexes `entries`, recording the sources of the filesystems holding `home` and `/`.
     pub fn new(entries: Vec<MountEntry>, home: &Path) -> Self {
         let home_source = mount_for(&entries, home).map(|entry| entry.source.clone());
         let system_source = mount_for(&entries, Path::new("/")).map(|entry| entry.source.clone());
@@ -177,8 +154,6 @@ impl MountTable {
         }
     }
 
-    /// True when the directory at `path` is a mount point the walk must not enter.
-    /// `system` selects the root filesystem source for the System scan.
     pub fn skips(&self, path: &Path, system: bool) -> bool {
         let Some(entry) = self.by_point.get(path) else {
             return false;

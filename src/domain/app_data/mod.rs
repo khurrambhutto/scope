@@ -1,4 +1,3 @@
-//! Reviewed, source-neutral personal-data cleanup. The stored plan is the authority.
 mod catalog;
 mod claims;
 mod discovery;
@@ -65,9 +64,7 @@ impl CleanupItem {
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CleanupPlan {
     pub items: Vec<CleanupItem>,
-    /// Discovery diagnostics kept in the plan but not shown in the modal.
     pub warnings: Vec<String>,
-    /// Process notices the user must see before selecting data.
     #[serde(default)]
     pub disclosures: Vec<String>,
     package: Option<Box<InstalledPackage>>,
@@ -211,7 +208,6 @@ pub async fn preview(pkg: &InstalledPackage) -> CleanupPlan {
     })
 }
 
-/// Refuse a selected profile cleanup before uninstalling its running application.
 pub fn preflight(plan: &CleanupPlan, selected: &[String]) -> Result<()> {
     validate_selection(plan, selected)?;
     if selected.is_empty()
@@ -259,7 +255,6 @@ pub(crate) fn extracted_process_review<'a>(
     Ok(&plan.hidden_writers)
 }
 
-/// Call only after the exact installation has been verified removed.
 pub async fn apply(
     plan: &CleanupPlan,
     selected: &[String],

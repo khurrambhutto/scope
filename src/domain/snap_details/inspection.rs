@@ -1,5 +1,3 @@
-//! Bounded inspection with progress updates for browsing and a fresh final result.
-
 use super::{add_snapshots, api, data, from_revisions, unavailable, valid_name, SnapDetails};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -9,12 +7,10 @@ pub struct InspectionUpdate {
     pub complete: bool,
 }
 
-/// Preview callers always wait for the complete fresh inspection.
 pub async fn inspect(name: &str, cancel: Arc<AtomicBool>) -> SnapDetails {
     inspect_progressive(name, cancel, |_| {}).await
 }
 
-/// Publish paths before measurement, then each measured directory individually.
 pub async fn inspect_progressive(
     name: &str,
     cancel: Arc<AtomicBool>,
@@ -31,8 +27,6 @@ pub async fn inspect_progressive(
     if cancel.load(Ordering::Relaxed) {
         return unavailable("Inspection cancelled");
     }
-    // Snapshot requests run alongside revisions and directory measurements.
-    // A slow snapshot lookup must not hold back the main removal rows.
     let inspection = async {
         let details = from_revisions(name, api::revisions(name).await);
         if cancel.load(Ordering::Relaxed) {
@@ -41,7 +35,6 @@ pub async fn inspect_progressive(
         let name = name.to_owned();
         let fallback = details.clone();
         let result = tokio::task::spawn_blocking(move || {
-            // Keep the permit until actual filesystem work ends.
             let _permit = measurement_permit;
             if cancel.load(Ordering::Relaxed) {
                 return details;

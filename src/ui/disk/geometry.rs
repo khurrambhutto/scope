@@ -1,34 +1,19 @@
-//! Sunburst geometry in design space: a 580 x 580 square whose centre is
-//! `CENTRE`. Angles are radians, 0 at 12 o'clock and increasing clockwise,
-//! as in the disk prototype. Everything here is pure and domain-agnostic.
-
 use std::f32::consts::TAU;
 
-/// Centre of the design square.
 pub const CENTRE: f32 = 290.;
-/// Side of the design square. Callers scale it to fit their bounds.
 pub const DESIGN_SIZE: f32 = 580.;
-/// Inner and outer radius of each ring, innermost first.
 pub const RING_RADII: [(f32, f32); 4] = [(100., 160.), (164., 212.), (216., 250.), (254., 272.)];
-/// Radius of the hub disc at the centre, which shows the zoom focus.
 pub const HUB_RADIUS: f32 = 90.;
-/// Visual gap between neighbouring segments, in design units.
 pub const SEGMENT_GAP: f32 = 2.4;
-/// Smallest angular span in radians that is laid out and drawn.
 pub const MIN_SPAN: f32 = 0.003;
 
-/// One node of the tree handed to [`layout`]. Index 0 is the zoom focus, drawn
-/// as the hub rather than as a segment.
 #[derive(Clone, Debug)]
 pub struct RingNode {
     pub key: u64,
-    /// Size of a leaf. A node with children is sized by the sum of its children.
     pub value: f64,
-    /// Child indices, sorted by value descending by the caller. The tree must be acyclic.
     pub children: Vec<usize>,
 }
 
-/// Angular and radial extent of a segment before any gap or rounding.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Arc {
     pub a0: f32,
@@ -37,21 +22,15 @@ pub struct Arc {
     pub r1: f32,
 }
 
-/// A laid-out segment. `node` indexes the slice given to [`layout`], so it is
-/// only meaningful for the layout that produced it. Use `key` to look up data.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Segment {
     pub key: u64,
     pub node: usize,
-    /// Ring index, `0..RING_RADII.len()`.
     pub depth: usize,
-    /// Position among the parent's children.
     pub sibling_index: usize,
     pub arc: Arc,
 }
 
-/// Centreline of a drawn segment. The visible shape is this sector dilated by
-/// `corner`, so its corners are round with that radius. The gap is already applied.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawArc {
     pub a0: f32,
@@ -61,9 +40,6 @@ pub struct DrawArc {
     pub corner: f32,
 }
 
-/// Lays out up to `RING_RADII.len()` levels below `nodes[0]`, proportional to
-/// value. Children appear in the order given. Spans of `MIN_SPAN` or less are
-/// skipped along with their descendants. Output is in depth-first order.
 pub fn layout(nodes: &[RingNode]) -> Vec<Segment> {
     if nodes.is_empty() {
         return Vec::new();
@@ -138,7 +114,6 @@ fn place(
     }
 }
 
-/// Segments indexed for hit testing: per ring, sorted by start angle.
 #[derive(Clone, Debug, Default)]
 pub struct HitIndex {
     rings: [Vec<Span>; RING_RADII.len()],
@@ -152,9 +127,6 @@ struct Span {
 }
 
 impl HitIndex {
-    /// Builds the index from `(id, segment)` pairs. `hit_test` returns the ids.
-    /// Overlapping arcs can occur only mid-tween. Then a point resolves to the
-    /// arc that starts latest before it.
     pub fn new<'a>(segments: impl IntoIterator<Item = (usize, &'a Segment)>) -> Self {
         let mut rings: [Vec<Span>; RING_RADII.len()] = Default::default();
         for (id, segment) in segments {
@@ -173,15 +145,11 @@ impl HitIndex {
     }
 }
 
-/// Returns the id of the segment under design-space point `(x, y)`, relative to
-/// the centre. Returns `None` for the hub, radial gaps and outside the rings.
-/// Cost is O(log n) per ring, a binary search by angle after the radius picks the ring.
 pub fn hit_test(index: &HitIndex, x: f32, y: f32) -> Option<usize> {
     let radius = x.hypot(y);
     let depth = RING_RADII
         .iter()
         .position(|&(r0, r1)| radius >= r0 && radius <= r1)?;
-    // Angle from 12 o'clock, clockwise, in [0, TAU).
     let mut angle = x.atan2(-y);
     if angle < 0. {
         angle += TAU;
@@ -192,19 +160,14 @@ pub fn hit_test(index: &HitIndex, x: f32, y: f32) -> Option<usize> {
     (angle < span.a1).then_some(span.id)
 }
 
-/// True when the point lies inside the hub disc.
 pub fn in_hub(x: f32, y: f32) -> bool {
     x * x + y * y < HUB_RADIUS * HUB_RADIUS
 }
 
-/// Design-space offset from the centre for radius `r` at angle `a`.
 pub fn polar(r: f32, a: f32) -> (f32, f32) {
     (r * a.sin(), -r * a.cos())
 }
 
-/// Inset centreline for drawing. `None` when the arc is too small to show.
-/// Mirrors the prototype's `segShape`: it insets by half the gap plus the corner
-/// radius, so the rounded outline ends a half gap from its neighbours.
 pub fn drawable(arc: Arc) -> Option<DrawArc> {
     let span = arc.a1 - arc.a0;
     let mid = (arc.r0 + arc.r1) / 2.;
@@ -229,7 +192,6 @@ pub fn drawable(arc: Arc) -> Option<DrawArc> {
     })
 }
 
-/// Inset sector for the selection outline, as in the prototype.
 pub fn outline(arc: Arc) -> Option<Arc> {
     let span = arc.a1 - arc.a0;
     let mid = (arc.r0 + arc.r1) / 2.;
@@ -264,7 +226,6 @@ mod tests {
         (a - b).abs() < 1e-4
     }
 
-    /// focus(0) -> A(1, children 3 and 4) and B(2, leaf). A has size 3, B has size 1.
     fn sample_tree() -> Vec<RingNode> {
         vec![
             node(0, 0., vec![1, 2]),
@@ -328,7 +289,6 @@ mod tests {
             tree.extend((1..=n).map(|i| node(i as u64, 1., vec![])));
             layout(&tree).len()
         };
-        // TAU / 1500 is about 0.0042, above MIN_SPAN. TAU / 3000 is about 0.0021, below it.
         assert_eq!(count(1500), 1500);
         assert_eq!(count(3000), 0);
     }
@@ -359,16 +319,12 @@ mod tests {
     fn hit_test_finds_each_ring() {
         let (segments, index) = sample_index();
         let id_of = |key: u64| segments.iter().position(|s| s.key == key);
-        // Outer-ring point at 45 degrees lies in A (0 to 3/4 turn).
         let (x, y) = polar(130., PI / 4.);
         assert_eq!(hit_test(&index, x, y), id_of(1));
-        // 0.9 of a turn on ring 0 lies in B.
         let (x, y) = polar(130., TAU * 0.9);
         assert_eq!(hit_test(&index, x, y), id_of(2));
-        // Ring 1 at 45 degrees lies in child 3 (0 to half a turn).
         let (x, y) = polar(190., PI / 4.);
         assert_eq!(hit_test(&index, x, y), id_of(3));
-        // Ring 1 at 0.6 of a turn lies in child 4 (half to 3/4).
         let (x, y) = polar(190., TAU * 0.6);
         assert_eq!(hit_test(&index, x, y), id_of(4));
     }
@@ -391,10 +347,8 @@ mod tests {
     fn hit_test_angles_wrap_from_twelve_oclock() {
         let (segments, index) = sample_index();
         let b = segments.iter().position(|s| s.key == 2);
-        // Just before 12 o'clock, on the anticlockwise side, belongs to B.
         let (x, y) = polar(130., TAU - 0.01);
         assert_eq!(hit_test(&index, x, y), b);
-        // Exactly 12 o'clock starts the first root child, A.
         let (x, y) = polar(130., 0.);
         assert_eq!(
             hit_test(&index, x, y),
@@ -414,7 +368,6 @@ mod tests {
         assert!(d.corner > 0.15 && d.corner <= 4.);
         assert!(d.a0 > arc.a0 && d.a1 < arc.a1);
         assert!(d.r0 > arc.r0 && d.r1 < arc.r1);
-        // The rounded outline ends half a gap inside each neighbour's edge.
         let outer_edge = d.r1 + d.corner;
         assert!(near(outer_edge, arc.r1 - SEGMENT_GAP / 2.));
         let inner_edge = d.r0 - d.corner;

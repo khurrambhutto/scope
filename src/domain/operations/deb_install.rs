@@ -1,6 +1,3 @@
-//! Preview and install local Debian archives through APT, without executing
-//! archive content during inspection. Repository configuration stays with APT.
-
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -35,8 +32,6 @@ pub struct DebInstallPlan {
     pub changes: Vec<String>,
 }
 
-/// A private snapshot prevents changes to a file in Downloads while APT reads
-/// it. The same bytes supply metadata, simulation, and installation.
 struct Archive {
     _directory: tempfile::TempDir,
     path: PathBuf,
@@ -153,8 +148,6 @@ async fn transaction(archive: &Archive, package: &str) -> Result<apt_transaction
     )
     .await?;
     let transaction = apt_transaction::parse(&output, Operation::Install, package)?;
-    // Installing new dependencies is allowed; replacing protected installed
-    // packages is not, even when APT introduces that change indirectly.
     validate_transaction(&transaction)?;
     Ok(transaction)
 }

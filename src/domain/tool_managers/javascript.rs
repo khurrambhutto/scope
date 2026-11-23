@@ -1,4 +1,3 @@
-//! One row per global package, using native npm inventory or Bun's global manifest.
 use super::javascript_config::{discover, GlobalContext};
 use super::{
     fingerprint, home, package, read, validate_name, validate_package_name, ToolInstallation,
@@ -96,8 +95,6 @@ pub(super) async fn read_inventory(
     };
     let mut packages = Vec::new();
     let mut shared_receipt = context.config_hash.clone();
-    // A change elsewhere in the shared tree invalidates previously reviewed removal effects.
-    // npm emits package objects in completion order, which is not installation identity.
     let mut canonical = receipt.clone();
     canonical.sort_all_objects();
     shared_receipt.push_str(&serde_json::to_string(&canonical)?);
@@ -110,7 +107,6 @@ pub(super) async fn read_inventory(
     ] {
         let path = context.root.join(file);
         if path.try_exists()? {
-            // Binary Bun lockfiles are hashed as bytes, with the same bound as textual receipts.
             use tokio::io::AsyncReadExt;
             let mut bytes = Vec::new();
             tokio::fs::File::open(path)

@@ -1,5 +1,3 @@
-//! Compact package operation status embedded in the app footer.
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::*;
@@ -84,8 +82,6 @@ pub(super) fn operation_footer(
     let cancelled = matches!(status, OperationStatus::Done { result, .. } if is_cancelled(result));
     let failed = matches!(status, OperationStatus::Done { result, .. } if !result.success && !is_cancelled(result));
 
-    // Only selected app data that failed to move is worth a line; retained
-    // and unverified data stays where it was, so it needs no notice.
     let warnings: Vec<String> = match status {
         OperationStatus::Done { result, .. } if result.success => result
             .cleanup
@@ -210,7 +206,6 @@ pub(super) fn operation_footer(
         .into_any_element()
 }
 
-/// A dismissed Polkit prompt comes back as exit 126 rather than an error.
 fn is_cancelled(result: &OperationResult) -> bool {
     if result.success || result.exit_code != Some(126) {
         return false;

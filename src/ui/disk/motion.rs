@@ -1,18 +1,10 @@
-//! Tweens between two ring layouts, matched by segment key.
-//!
-//! Kept keys move between their arcs. Fresh keys grow out from their outer
-//! radius and fade in. Removed keys collapse onto their inner radius and fade
-//! out. An intro starts every arc at zero angle and ignores the previous layout.
-
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
 use super::geometry::{Arc, Segment};
 
-/// Opacity of a fresh segment ramps to full a little before the motion ends.
 const FRESH_FADE: f32 = 1.6;
 
-/// Cubic ease-in-out over `t` in `[0, 1]`, clamped outside that range.
 pub fn ease_in_out_cubic(t: f32) -> f32 {
     let t = t.clamp(0., 1.);
     if t < 0.5 {
@@ -22,7 +14,6 @@ pub fn ease_in_out_cubic(t: f32) -> f32 {
     }
 }
 
-/// A timed transition between two laid-out frames.
 #[derive(Clone, Debug)]
 pub struct Transition {
     entries: Vec<Entry>,
@@ -31,7 +22,6 @@ pub struct Transition {
 
 #[derive(Clone, Debug)]
 struct Entry {
-    /// Non-geometric fields. Its `arc` is unused, because `from` and `to` set the geometry.
     segment: Segment,
     from: Arc,
     to: Arc,
@@ -46,8 +36,6 @@ enum Fade {
 }
 
 impl Transition {
-    /// `previous` is what is displayed now, possibly mid-tween. `intro` ignores
-    /// it and grows every arc from zero angle.
     pub fn new(previous: &[Segment], next: &[Segment], intro: bool, duration: Duration) -> Self {
         let before: HashMap<u64, &Segment> = if intro {
             HashMap::new()
@@ -107,9 +95,6 @@ impl Transition {
         Self { entries, duration }
     }
 
-    /// The displayed segments at `elapsed`, each with its opacity. Output
-    /// includes collapsing removed segments until the transition is done.
-    /// Once done, it is exactly the next layout at full opacity.
     pub fn sample(&self, elapsed: Duration) -> Vec<(Segment, f32)> {
         if self.done(elapsed) {
             return self
@@ -147,7 +132,6 @@ impl Transition {
             .collect()
     }
 
-    /// True once `elapsed` reaches the duration. A zero duration is done at once.
     pub fn done(&self, elapsed: Duration) -> bool {
         elapsed >= self.duration
     }
@@ -198,7 +182,6 @@ mod tests {
         frame.iter().find(|(s, _)| s.key == key).cloned()
     }
 
-    /// Key 1 moves, key 2 is removed, key 3 is fresh.
     fn scene() -> (Vec<Segment>, Vec<Segment>) {
         let previous = vec![seg(1, 0., 1.), seg(2, 1., 2.)];
         let next = vec![seg(1, 0., 2.), seg(3, 2., 3.)];
@@ -253,7 +236,6 @@ mod tests {
             "grows inward from r1"
         );
         assert_eq!(fresh.arc.r1, 160.);
-        // The fade reaches full opacity before the motion ends (k * 1.6 >= 1 from k = 0.625).
         let late = t.sample(D * 3 / 4);
         assert_eq!(find(&late, 3).map(|(_, op)| op), Some(1.));
     }

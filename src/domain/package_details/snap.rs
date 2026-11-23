@@ -1,5 +1,3 @@
-//! Adapt existing Snap inspection without changing operation-plan metadata.
-
 use super::{DetailEffect, DetailItem, PackageDetails};
 use crate::domain::snap_details::{
     RemovalEffect, SnapDetails, CLASSIC_COVERAGE_NOTE, NO_SNAPSHOTS_NOTE,

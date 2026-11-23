@@ -1,7 +1,3 @@
-//! Scope design tokens, formatting helpers, and source/kind presentation.
-//!
-//! Dark red surfaces, burgundy borders, and coral emphasis shared by every control.
-
 use gpui_kit::{rgb, App, Hsla};
 
 use crate::domain::disk_usage::DiskCategory;
@@ -47,7 +43,6 @@ pub fn source_label(source: PackageSource) -> &'static str {
     }
 }
 
-/// Package-specific source text for rows and detail classifications.
 pub fn package_source_label(pkg: &InstalledPackage) -> &'static str {
     if pkg.source == PackageSource::Steam && pkg.app_kind == AppKind::Game {
         "Steam Game"
@@ -56,7 +51,6 @@ pub fn package_source_label(pkg: &InstalledPackage) -> &'static str {
     }
 }
 
-/// Steam's locally recorded update state. This does not check Steam's live state.
 pub fn steam_update_status_label(status: Option<SteamUpdateStatus>) -> &'static str {
     match status {
         Some(SteamUpdateStatus::Pending) => "Update pending in Steam",
@@ -67,7 +61,6 @@ pub fn steam_update_status_label(status: Option<SteamUpdateStatus>) -> &'static 
     }
 }
 
-/// Human-readable byte size, matching the TypeScript `formatSize`.
 pub fn format_size(bytes: u64) -> String {
     if bytes == 0 {
         return "—".to_string();
@@ -89,12 +82,10 @@ pub fn format_size(bytes: u64) -> String {
     format!("{value:.digits$} {}", UNITS[unit])
 }
 
-/// Elapsed seconds as `m:ss`.
 pub fn format_elapsed(seconds: u64) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
-/// Colored-initials fallback for packages without a resolvable icon.
 pub fn initials(name: &str) -> String {
     let mut parts = name
         .trim()
@@ -111,7 +102,6 @@ pub fn initials(name: &str) -> String {
     }
 }
 
-/// Lowercased search blob for one package, matching the TypeScript `searchText`.
 pub fn search_text(pkg: &InstalledPackage) -> String {
     [
         pkg.name.as_str(),
@@ -129,15 +119,9 @@ pub fn search_text(pkg: &InstalledPackage) -> String {
     .to_lowercase()
 }
 
-/// The name a row/detail/dialog should show for a package.
 pub fn display_title(pkg: &InstalledPackage) -> String {
     pkg.display_name.clone().unwrap_or_else(|| pkg.name.clone())
 }
-
-// ---- Palette ---------------------------------------------------------------
-//
-// One matte red hue (OKLCH 29.48, chroma capped at 0.145) plus neutrals tinted
-// by it. The brand red #e10600 is reserved for the logo.
 
 pub fn border() -> Hsla {
     rgb(0x433836).into()
@@ -164,7 +148,6 @@ pub fn elev2() -> Hsla {
     rgb(0x211a18).into()
 }
 
-/// Emphasis text stays readable on every surface, including selected_surface.
 pub fn accent_text() -> Hsla {
     rgb(0xeeb4aa).into()
 }
@@ -174,7 +157,6 @@ pub fn hover_surface() -> Hsla {
 pub fn selected_surface() -> Hsla {
     rgb(0x47211c).into()
 }
-/// The expanded app and its breakdown.
 pub fn detail_surface() -> Hsla {
     rgb(0x29211f).into()
 }
@@ -193,11 +175,9 @@ pub fn primary_hover() -> Hsla {
 pub fn primary_pressed() -> Hsla {
     rgb(0x47211c).into()
 }
-/// Labels of disabled controls (neutral-500).
 pub fn text_disabled() -> Hsla {
     rgb(0x7f716e).into()
 }
-/// Skeleton placeholders on page surfaces (neutral-750).
 pub fn skeleton() -> Hsla {
     rgb(0x312826).into()
 }
@@ -207,10 +187,6 @@ pub fn on_accent() -> Hsla {
 pub fn background_top() -> Hsla {
     rgb(0x22110e).into()
 }
-// ---- Disk palette ---------------------------------------------------------
-//
-// Matte category hues for the Disk tab. Nested segments mix each hue toward
-// `elev()`, so deeper rings recede.
 
 fn disk_category_hex(category: DiskCategory) -> u32 {
     match category {
@@ -228,13 +204,10 @@ fn disk_category_hex(category: DiskCategory) -> u32 {
     }
 }
 
-/// Category colour for swatches, legends and share bars.
 pub fn disk_category_color(category: DiskCategory) -> Hsla {
     rgb(disk_category_hex(category)).into()
 }
 
-/// Segment colour: the category hue mixed toward the surface by ring depth.
-/// Odd siblings are a little darker, so neighbours separate.
 pub fn disk_segment_color(category: DiskCategory, depth: usize, sibling_index: usize) -> Hsla {
     const DEPTH_WEIGHT: [f32; 4] = [0.90, 0.72, 0.57, 0.46];
     let mut weight = DEPTH_WEIGHT[depth.min(DEPTH_WEIGHT.len() - 1)];
@@ -244,7 +217,6 @@ pub fn disk_segment_color(category: DiskCategory, depth: usize, sibling_index: u
     mix_rgb(disk_category_hex(category), 0x1a1312, weight)
 }
 
-/// Linear RGB mix: `weight` of `from` and the rest of `to`.
 fn mix_rgb(from: u32, to: u32, weight: f32) -> Hsla {
     let channel = |shift: u32| {
         let a = ((from >> shift) & 0xff) as f32;
@@ -254,7 +226,6 @@ fn mix_rgb(from: u32, to: u32, weight: f32) -> Hsla {
     rgb((channel(16) << 16) | (channel(8) << 8) | channel(0)).into()
 }
 
-/// Scrim under dialogs: background_bottom at 60% alpha.
 pub fn scrim() -> Hsla {
     gpui_kit::rgba(0x100b0a99).into()
 }
@@ -262,10 +233,8 @@ pub fn background_bottom() -> Hsla {
     rgb(0x100b0a).into()
 }
 
-/// Keep kit-owned input, caret, focus, and button states in Scope's palette.
 pub fn init(cx: &mut App) -> anyhow::Result<()> {
     use gpui_kit::component::{Theme, ThemeMode};
-    // Embed every weight we use so installed builds do not depend on host fonts.
     cx.text_system().add_fonts(vec![
         std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/WorkSans-Regular.ttf")),
         std::borrow::Cow::Borrowed(include_bytes!("../assets/fonts/WorkSans-Medium.ttf")),

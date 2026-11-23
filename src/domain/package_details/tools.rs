@@ -1,4 +1,3 @@
-//! Measure attributable tool environments and binaries, excluding shared roots.
 use super::{
     targets::{Discovery, Target},
     DetailEffect, Measurement, MeasurementStatus,
@@ -28,7 +27,6 @@ pub(super) fn discover(pkg: &InstalledPackage) -> Result<Discovery> {
             DetailEffect::Removed,
             Target::ToolDirectory(environment.clone()),
         );
-        // Entry points are links/scripts into that measured environment; do not count their targets again.
         for path in &installation.executables {
             discovery.details.items.push(super::DetailItem {
                 label: "Command".into(),

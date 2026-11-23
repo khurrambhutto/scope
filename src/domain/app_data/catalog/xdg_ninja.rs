@@ -1,9 +1,3 @@
-//! Home-folder names from the xdg-ninja catalog (MIT, see
-//! THIRD-PARTY-NOTICES.md), paired by hand with Ubuntu/Debian package names.
-//! Only the installs that put files directly in HOME are listed; each rule
-//! adds to the exact-name search instead of replacing it, because these apps
-//! also use normal XDG folders. Hand-written settings shared by every build
-//! of a program family stay out (for example ~/.vimrc).
 use super::{home, home_cache, Rule, BASE};
 
 macro_rules! ninja {

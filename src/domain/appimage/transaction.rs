@@ -1,6 +1,3 @@
-//! Stage an integration before replacing any installed files. Keep hard-linked
-//! originals until every replacement succeeds, so write failures can roll back.
-
 use std::io::{Read as _, Write as _};
 use std::os::unix::fs::MetadataExt as _;
 use std::os::unix::fs::PermissionsExt as _;
@@ -104,8 +101,6 @@ impl PreparedFile {
     }
 }
 
-/// Commit metadata before the executable. If any rename fails, restore the
-/// completed replacements and remove only files this transaction created.
 pub(super) fn commit(files: Vec<PreparedFile>) -> Result<()> {
     let mut completed = Vec::new();
     for file in files {
@@ -169,7 +164,6 @@ mod tests {
             PreparedFile::bytes(&new, b"new icon", false).unwrap(),
             PreparedFile::bytes(&blocked, b"new app", false).unwrap(),
         ];
-        // A concurrent installation takes the final destination after staging.
         std::fs::write(&blocked, b"other app").unwrap();
         assert!(commit(files).is_err());
         assert_eq!(std::fs::read(&old).unwrap(), b"old launcher");

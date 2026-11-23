@@ -1,5 +1,3 @@
-//! Read-only app version enrichment, separate from Snap's package version.
-
 use std::io::Read;
 use std::path::Path;
 
@@ -7,8 +5,6 @@ use serde::Deserialize;
 
 const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
 
-/// VS Code's snap reports a commit hash; its revision contains the app release.
-/// Never execute the app or read `current`, which can change during a scan.
 pub(super) fn display_version(root: &Path, name: &str, revision: &str) -> Option<String> {
     if name != "code" || revision.is_empty() || !revision.bytes().all(|b| b.is_ascii_digit()) {
         return None;

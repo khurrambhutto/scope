@@ -1,32 +1,19 @@
-//! Read-only ELF inspection of the AppImage runtime.
-//!
-//! A type 2 AppImage is an ELF runtime followed by a SquashFS image. The
-//! runtime carries `.upd_info` (update information) and the image starts where
-//! the ELF section header table ends. Nothing here executes the file.
-
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 
-/// Section headers beyond this count are not a real AppImage runtime.
 const MAX_SECTIONS: u64 = 512;
-/// `.upd_info` is a fixed 1 KiB slot; anything far larger is not update text.
 const MAX_UPDATE_INFO: u64 = 8 * 1024;
 const MAX_SHSTRTAB: u64 = 64 * 1024;
 
-/// Facts read from the runtime without running it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimeInfo {
-    /// Byte offset where the SquashFS payload begins.
     pub payload_offset: u64,
-    /// Trimmed `.upd_info` contents, when present and non-empty.
     pub update_info: Option<String>,
-    /// `x86_64`, `aarch64`, or another machine label.
     pub architecture: &'static str,
 }
 
-/// AppImage format from the magic bytes at offset 8.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AppImageType {
     One,
@@ -92,7 +79,6 @@ struct Section {
     size: u64,
 }
 
-/// Inspect the ELF runtime of an AppImage.
 pub fn inspect(path: &Path) -> Result<RuntimeInfo> {
     let mut file =
         std::fs::File::open(path).with_context(|| format!("Could not open {}", path.display()))?;
@@ -219,7 +205,6 @@ fn section_name(names: &[u8], index: u32) -> Option<&[u8]> {
     Some(&rest[..end])
 }
 
-/// Build a minimal little-endian ELF64 AppImage for tests.
 #[cfg(test)]
 pub(crate) fn test_appimage(update_info: &str, payload: &[u8]) -> Vec<u8> {
     let names = b"\0.shstrtab\0.upd_info\0";

@@ -1,5 +1,3 @@
-//! Verified local installation footprints and informational discovery-only files.
-
 use anyhow::{bail, Result};
 use std::path::Path;
 
@@ -24,8 +22,6 @@ pub(super) fn discover(pkg: &InstalledPackage) -> Result<Discovery> {
             if !appimage::is_appimage(path) {
                 bail!("The detected file is no longer a valid AppImage");
             }
-            // Scope/Gear Lever integrations own their file, launchers, and
-            // icons; anything else is only discovered.
             let installation = pkg.appimage_installation.as_deref();
             let (owned, sidecar_effect) = match installation {
                 Some(_) => (DetailEffect::Removed, DetailEffect::Kept),
@@ -55,8 +51,6 @@ pub(super) fn discover(pkg: &InstalledPackage) -> Result<Discovery> {
                     );
                 }
             }
-            // AppImageKit's documented portable mode uses these exact sidecars:
-            // https://docs.appimage.org/user-guide/portable-mode.html
             for (suffix, label) in [(".home", "Portable data"), (".config", "Portable config")] {
                 let mut sidecar = path.as_os_str().to_os_string();
                 sidecar.push(suffix);

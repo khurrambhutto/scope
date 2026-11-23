@@ -1,5 +1,3 @@
-//! One measurement engine shared by the non-Snap source inspectors.
-
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 

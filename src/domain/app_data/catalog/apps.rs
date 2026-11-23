@@ -1,8 +1,6 @@
-//! Other apps and tools with reviewed folders.
 use super::{cache, config, data, home, state, Rule, BASE};
 use crate::domain::package::PackageSource;
 
-/// Tool installs Scope manages, plus APT and unsandboxed app installs.
 const TOOL_SOURCES: &[PackageSource] = &[
     PackageSource::Apt,
     PackageSource::Uv,
@@ -12,8 +10,6 @@ const TOOL_SOURCES: &[PackageSource] = &[
     PackageSource::Desktop,
 ];
 
-/// Every host-visible install type. These apps write the same folders from a
-/// Snap or tool install as from a package.
 const ANY_HOST: &[PackageSource] = &[
     PackageSource::Apt,
     PackageSource::Uv,
@@ -26,8 +22,6 @@ const ANY_HOST: &[PackageSource] = &[
     PackageSource::Desktop,
 ];
 
-// Paperling retains its original Tauri bundle identifier after the rename.
-// Verified against its first-party src-tauri/tauri.conf.json, 2026-10-31.
 const PAPERLING: Rule = Rule {
     aliases: &["paperling", "marklite", "com.saqla.marklite"],
     sources: ANY_HOST,
@@ -64,8 +58,6 @@ const RUFF: Rule = Rule {
     sensitive: false,
     ..BASE
 };
-// uv's cache and managed Pythons are shared manager resources, so the rule
-// names no places and keeps a name search from offering them.
 const UV: Rule = Rule {
     aliases: &["uv"],
     sources: TOOL_SOURCES,
@@ -73,7 +65,6 @@ const UV: Rule = Rule {
     evidence: "uv cache and Python installations are shared manager resources and are retained.",
     ..BASE
 };
-// Vaults are the user's own folders and are never touched.
 const OBSIDIAN: Rule = Rule {
     aliases: &["obsidian", "md.obsidian.obsidian"],
     places: &[config("obsidian")],

@@ -723,13 +723,11 @@ fn reviewed_place_is_not_claimed_by_an_unrelated_launcher_with_its_folder_name()
     };
     claims.launchers.push(gnome.clone());
     assert!(claims.shared_reason(&f.pkg, &extensions).is_none());
-    // Another launcher for the same app still keeps the data.
     gnome.id = "cursor".into();
     gnome.file_path = "/home/u/.local/share/applications/cursor.desktop".into();
     gnome.name = "Cursor".into();
     claims.launchers.push(gnome);
     assert!(claims.shared_reason(&f.pkg, &extensions).is_some());
-    // A folder found by name still treats a same-named launcher as a claimant.
     let found = f.roots.config.join("extensions");
     assert!(claims.shared_reason(&f.pkg, &found).is_some());
 }

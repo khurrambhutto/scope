@@ -1,5 +1,3 @@
-//! APT simulation parsing and apply-time transaction comparison.
-
 use std::time::Duration;
 
 use sha2::{Digest, Sha256};
@@ -11,7 +9,6 @@ use crate::domain::system::capture_output_env;
 
 const SIMULATION_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The same purge arguments are used for preview and apply, without autoremove.
 pub fn uninstall_args(package_id: &str) -> [&str; 6] {
     [
         "-o",
@@ -104,7 +101,6 @@ pub fn parse(
             )
         }
     }
-    // Include versions and configuration actions, not just package names.
     let mut actions: Vec<_> = stdout
         .lines()
         .map(str::trim)

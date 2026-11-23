@@ -1,16 +1,9 @@
-//! Invisible resize bands for the client-decorated window. GPUI resizes a
-//! client-decorated window only when the app asks, so these thin zones along the
-//! edges and corners call `start_window_resize`, the way the title bar calls
-//! `start_window_move`. The top-right band is left open for the window controls.
-
 use gpui_kit::prelude::*;
 use gpui_kit::{div, px, AnyElement, CursorStyle, Div, MouseButton, Pixels, ResizeEdge, Stateful};
 
 const EDGE: Pixels = px(5.);
 const CORNER: Pixels = px(12.);
-/// Width of the min/max/close buttons in the title bar, which the top band must not cover.
 const WINDOW_CONTROLS: Pixels = px(120.);
-/// Height of the title bar's window-control buttons.
 const WINDOW_CONTROLS_HEIGHT: Pixels = px(36.);
 
 fn zone(id: &'static str, edge: ResizeEdge, cursor: CursorStyle) -> Stateful<Div> {
@@ -24,8 +17,6 @@ fn zone(id: &'static str, edge: ResizeEdge, cursor: CursorStyle) -> Stateful<Div
         })
 }
 
-/// The resize zones to lay over the window. Callers skip them when the window is
-/// maximized, fullscreen, or tiled, because those states cannot be resized from an edge.
 pub(super) fn resize_zones() -> Vec<AnyElement> {
     vec![
         zone("resize-top", ResizeEdge::Top, CursorStyle::ResizeUpDown)

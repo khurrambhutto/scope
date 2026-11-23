@@ -1,10 +1,3 @@
-//! Read an AppImage's launcher and icon without running it.
-//!
-//! `unsquashfs` reads the SquashFS payload after the ELF runtime and extracts
-//! only the root launcher, icons, and the files their in-image symlinks name.
-//! Links are resolved by reading their text and extracting the target path
-//! again, so nothing outside the private temporary directory is ever read.
-
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
@@ -17,7 +10,6 @@ const EXTRACT_TIMEOUT: Duration = Duration::from_secs(60);
 const MAX_ICON_BYTES: u64 = 4 * 1024 * 1024;
 const MAX_LINK_HOPS: usize = 6;
 
-/// Everything integration needs from an AppImage.
 #[derive(Debug, Clone)]
 pub struct Metadata {
     pub runtime: RuntimeInfo,
@@ -33,7 +25,6 @@ pub struct Icon {
     pub extension: &'static str,
 }
 
-/// Inspect an AppImage's runtime and extract its launcher and icon.
 pub async fn read(path: &Path) -> Result<Metadata> {
     match elf::appimage_type(path) {
         Some(AppImageType::Two) => {}
@@ -129,8 +120,6 @@ impl Image {
         Ok(())
     }
 
-    /// Resolve an in-image path to an extracted regular file, following
-    /// in-image symlinks by extracting their targets.
     async fn resolve(&self, relative: &Path) -> Result<Option<PathBuf>> {
         let mut current = relative.to_path_buf();
         for _ in 0..MAX_LINK_HOPS {
@@ -157,8 +146,6 @@ impl Image {
         Ok(None)
     }
 
-    /// Find the icon the way Gear Lever does: `.DirIcon`, then the launcher's
-    /// icon at the image root, then the hicolor theme sizes.
     async fn icon(&self, name: Option<&str>) -> Option<Icon> {
         let mut candidates = vec![PathBuf::from(".DirIcon")];
         if let Some(name) = name.and_then(icon_stem) {
@@ -185,7 +172,6 @@ impl Image {
     }
 }
 
-/// A theme icon name from `Icon=`, without directories or image extensions.
 fn icon_stem(icon: &str) -> Option<String> {
     let base = Path::new(icon).file_name()?.to_str()?;
     let stem = base
@@ -196,7 +182,6 @@ fn icon_stem(icon: &str) -> Option<String> {
         .then(|| stem.to_string())
 }
 
-/// Join a symlink target onto its directory, refusing to leave the image.
 fn normalize(base: &Path, target: &Path) -> Option<PathBuf> {
     let joined = if target.is_absolute() {
         target.to_path_buf()
@@ -280,7 +265,6 @@ mod tests {
         assert_eq!(icon_stem("*"), None);
     }
 
-    /// Reads a real AppImage when one is provided; ignored by default.
     #[tokio::test]
     #[ignore = "needs SCOPE_TEST_APPIMAGE pointing at a real AppImage"]
     async fn reads_a_real_appimage() {

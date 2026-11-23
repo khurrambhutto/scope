@@ -1,4 +1,3 @@
-//! Inventory publication and concurrent update discovery.
 use super::*;
 use futures::FutureExt;
 use std::collections::HashMap;
@@ -56,7 +55,6 @@ pub(super) async fn scan_sources(
                 error: report.warning,
             };
             let _ = tx.send(inventory.clone());
-            // Close the inventory channel before waiting on network services.
             drop(tx);
             let mut report = ScanReport {
                 packages: inventory.packages,
@@ -158,18 +156,12 @@ async fn merge(
         merged.extend(outcome.packages);
     }
 
-    // Enrich + classify + resolve icons, then sort apps-first, by display
-    // name. Icon resolution touches the filesystem (theme lookups), so the
-    // whole merge pass runs on a blocking thread to keep the async runtime
-    // responsive. `DesktopIndex` and `InstalledPackage` are both `Send`.
     let (merged, availability) = tokio::task::spawn_blocking(move || {
         for pkg in merged.iter_mut() {
             enrich(pkg, &desktop);
         }
         let unmanaged_apps = desktop.unmanaged_user_apps(&merged);
         merged.extend(unmanaged_apps);
-        // `sort_by_cached_key` computes the lowercase display name once per
-        // package instead of once per comparison.
         merged.sort_by_cached_key(|p| {
             (
                 kind_rank(p.app_kind),
@@ -230,10 +222,7 @@ fn set_source_availability(availability: &mut ScanAvailability, outcome: &ScanOu
             availability.bun = outcome.available;
             availability.bun_error = outcome.error.clone();
         }
-        PackageSource::Desktop => {
-            // Unmanaged desktop apps are synthesized from visible launchers
-            // below, not reported by a package-manager scanner.
-        }
+        PackageSource::Desktop => {}
     }
 }
 

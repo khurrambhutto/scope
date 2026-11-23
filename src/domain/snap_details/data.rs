@@ -1,5 +1,3 @@
-//! Known Snap data locations. Alternative layouts need explicit coverage labels.
-
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -14,8 +12,6 @@ pub(super) fn locations(home: Option<&Path>, name: &str) -> Vec<DetailItem> {
             Ok(_) => true,
             Err(error) => error.kind() != std::io::ErrorKind::NotFound,
         };
-        // Hidden data is an experimental snapd layout. The active per-snap
-        // migration policy is not exposed by our unauthenticated metadata read.
         if hidden_exists {
             if standard.symlink_metadata().is_ok() {
                 items.push(item(
@@ -62,7 +58,6 @@ fn item(label: &str, path: &Path, effect: RemovalEffect) -> DetailItem {
     }
 }
 
-/// Publish each completed size without waiting for the remaining directories.
 pub(super) fn measure_items(
     items: &mut [DetailItem],
     cancel: &AtomicBool,
@@ -98,7 +93,6 @@ mod tests {
         let system = root.path().join("system-data");
         std::fs::create_dir(&user).unwrap();
         std::fs::create_dir(&system).unwrap();
-        // Both measurement targets belong to the fixture, independent of snapd.
         let mut rows = vec![
             item("Your managed data", &user, RemovalEffect::RemovedBySnap),
             item("System managed data", &system, RemovalEffect::RemovedBySnap),

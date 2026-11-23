@@ -1,5 +1,3 @@
-//! One row in the package list: icon, title/meta line, hover action button.
-
 use gpui_kit::component::button::Button;
 use gpui_kit::prelude::*;
 use gpui_kit::{div, img, px, rgba, AnyElement, FontWeight, WeakEntity};
@@ -235,7 +233,6 @@ fn action_button(
         },
         move |_ev, _window, cx| {
             cx.stop_propagation();
-            // Resolve by key at click time; rows never retain stale package data.
             entity
                 .update(cx, |this, cx| this.open_op_by_key(kind, &key, cx))
                 .ok();

@@ -1,5 +1,3 @@
-//! Request identity and short-lived cache shared by all package sources.
-
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -67,7 +65,6 @@ impl PackageDetailState {
             return false;
         }
         if !complete {
-            // Preserve a complete cached layout while refreshing its values.
             if self
                 .cache
                 .get(&(pkg.key.clone(), pkg.version.clone()))
@@ -103,7 +100,6 @@ impl PackageDetailState {
                 return Some(details);
             }
         }
-        // Expired complete results stay visible while a fresh inspection runs.
         self.cache
             .get(&(pkg.key.clone(), pkg.version.clone()))
             .map(|(_, details)| details)

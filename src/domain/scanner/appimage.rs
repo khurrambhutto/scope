@@ -1,14 +1,3 @@
-//! AppImage scanner.
-//!
-//! Strategy: walk a small set of well-known user/system directories for files
-//! whose extension is `.AppImage` *and* whose magic bytes match the AppImage
-//! signature (`0x41 0x49` + type byte at offset 8, after the ELF magic). Name
-//! and version are parsed from the filename heuristic; size comes from file
-//! metadata. AppImages integrated into `~/AppImages` by Scope or Gear Lever
-//! carry their verified installation, launcher name and version, and the
-//! result of a bounded update check against their embedded update
-//! information.
-
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -41,7 +30,6 @@ impl Scanner for AppImageScanner {
     }
 
     fn is_available(&self) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
-        // Always available: a dir walk with no matches simply yields nothing.
         Box::pin(async { true })
     }
 
@@ -60,8 +48,6 @@ impl Scanner for AppImageScanner {
     }
 }
 
-/// Directories scanned for `.AppImage` files. Kept explicit and tight — Scope
-/// never scans arbitrary paths from the frontend. Exposed for status reporting.
 pub fn search_directories() -> Vec<String> {
     dirs().iter().map(|p| p.display().to_string()).collect()
 }
@@ -109,8 +95,6 @@ async fn scan(dirs: Vec<PathBuf>) -> Result<Vec<InstalledPackage>> {
     Ok(packages)
 }
 
-/// Mark AppImages integrated by Scope or Gear Lever, including integrated
-/// files without an `.AppImage` extension that the walk skipped.
 fn attach_integrations(
     roots: &crate::domain::appimage::Roots,
     packages: &mut Vec<InstalledPackage>,
@@ -173,7 +157,6 @@ fn has_appimage_extension(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
-/// AppImage magic: ELF header + "AI" + type byte (1 or 2) at offset 8..11.
 pub(crate) fn is_appimage(path: &Path) -> bool {
     use std::io::Read as _;
     let Ok(mut file) = std::fs::File::open(path) else {
@@ -201,14 +184,12 @@ fn build_package(path: &Path) -> Option<InstalledPackage> {
     pkg.name = name;
     pkg.version = version;
     pkg.size_bytes = size_bytes;
-    pkg.app_kind = AppKind::Gui; // AppImages are GUI bundles by definition
+    pkg.app_kind = AppKind::Gui;
     Some(pkg)
 }
 
-/// Strip the `.AppImage` suffix and version/arch tags from a filename.
 fn extract_name(filename: &str) -> String {
     let stem = trim_appimage_suffix(filename);
-    // Remove trailing version-ish / arch / "x86_64" / "linux" from the end.
     let cleaned = match name_tag_regex() {
         Some(re) => re.replace(stem, "").to_string(),
         None => stem.to_string(),
@@ -221,7 +202,6 @@ fn extract_name(filename: &str) -> String {
     }
 }
 
-/// Compiled once for the process; `None` if the pattern is somehow invalid.
 fn name_tag_regex() -> Option<&'static regex::Regex> {
     static RE: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
     RE.get_or_init(|| {
@@ -230,7 +210,6 @@ fn name_tag_regex() -> Option<&'static regex::Regex> {
     .as_ref()
 }
 
-/// Pull a leading version-looking token out of the filename.
 fn extract_version(filename: &str) -> String {
     let stem = trim_appimage_suffix(filename);
     let Some(re) = version_regex() else {
@@ -242,7 +221,6 @@ fn extract_version(filename: &str) -> String {
     }
 }
 
-/// Compiled once for the process; `None` if the pattern is somehow invalid.
 fn version_regex() -> Option<&'static regex::Regex> {
     static RE: std::sync::OnceLock<Option<regex::Regex>> = std::sync::OnceLock::new();
     RE.get_or_init(|| regex::Regex::new(r"[_-]v?(\d+(?:\.\d+){1,3})").ok())
@@ -308,7 +286,6 @@ mod tests {
         }
     }
 
-    /// Read-only check against an already installed AppImage.
     #[tokio::test]
     #[ignore = "needs SCOPE_TEST_APPIMAGE naming an installed AppImage"]
     async fn scans_an_integrated_appimage() {

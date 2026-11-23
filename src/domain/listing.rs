@@ -1,14 +1,6 @@
-//! Policy for packages shown in Scope's main list.
-//!
-//! The list is for user-facing applications and command-line tools. This is
-//! deliberately separate from the safety deny-list: safety decides whether an
-//! operation may run, while this policy decides whether an item belongs in the
-//! app-oriented list at all.
-
 use crate::domain::package::{AppKind, InstalledPackage, PackageSource};
 use crate::domain::safety;
 
-/// True when `pkg` is a user-facing app/tool that belongs in Scope's main list.
 pub fn is_listable(pkg: &InstalledPackage) -> bool {
     if pkg.source == PackageSource::Steam {
         return matches!(pkg.app_kind, AppKind::Game | AppKind::Gui);
@@ -19,19 +11,15 @@ pub fn is_listable(pkg: &InstalledPackage) -> bool {
     if !matches!(pkg.app_kind, AppKind::Gui | AppKind::Cli) {
         return false;
     }
-    // Keep discovered AppImages and unmanaged desktop apps visible, but their
-    // row action and detail panel explain why Scope cannot remove them.
     matches!(pkg.source, PackageSource::AppImage | PackageSource::Desktop)
         || (pkg.source == PackageSource::Apt && pkg.apt_automatic && pkg.app_kind == AppKind::Gui)
         || can_uninstall(pkg)
 }
 
-/// Apply the optional all-packages override to the default app/tool list policy.
 pub fn is_visible(pkg: &InstalledPackage, show_all: bool) -> bool {
     show_all || is_listable(pkg)
 }
 
-/// True when the backend safety policy permits an uninstall plan.
 pub fn can_uninstall(pkg: &InstalledPackage) -> bool {
     matches!(pkg.app_kind, AppKind::Gui | AppKind::Cli)
         && (pkg.source != PackageSource::AppImage || pkg.appimage_installation.is_some())
@@ -47,13 +35,11 @@ pub fn can_uninstall(pkg: &InstalledPackage) -> bool {
         })
 }
 
-/// A short caution shown only when confirming removal of an automatic APT app.
 pub fn uninstall_warning(pkg: &InstalledPackage) -> Option<&'static str> {
     (pkg.source == PackageSource::Apt && pkg.apt_automatic)
         .then_some("Other apps or desktop features may depend on this app.")
 }
 
-/// Why the backend currently blocks uninstalling this package, if applicable.
 pub fn uninstall_block_reason(pkg: &InstalledPackage) -> Option<String> {
     if crate::domain::tool_managers::is_tool_source(pkg.source) && pkg.tool_installation.is_none() {
         return Some("Tool installation metadata missing. Rescan before continuing.".into());

@@ -1,8 +1,3 @@
-//! Self-update banner state and element.
-//!
-//! Small module so `app_view.rs` stays composition-only: this owns the
-//! updater status machine, `app_view` owns the async pumps that drive it.
-
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
@@ -16,9 +11,6 @@ use crate::domain::updater::{InstallKind, UpdateCheck, RELEASES_URL};
 use crate::theme;
 use crate::ui::widgets::{button, dismiss_button, progress_bar, ButtonStyle, DisabledLook};
 
-/// The updater lifecycle. Each phase carries exactly the data it needs, so an
-/// "available" banner cannot render without a check and a finished banner cannot
-/// render without a message — the invalid combinations are unrepresentable.
 #[derive(Debug, Default)]
 pub enum UpdaterStatus {
     #[default]
@@ -26,18 +18,14 @@ pub enum UpdaterStatus {
     Checking,
     Dismissed,
     UpToDate,
-    /// A newer release is available and can be acted on.
     Available(UpdateCheck),
-    /// Download/install in progress, with the tail of live output.
     Installing {
         check: UpdateCheck,
         lines: Vec<String>,
     },
-    /// Finished successfully.
     Ready {
         message: String,
     },
-    /// Finished with an error.
     Error {
         message: String,
     },
@@ -92,7 +80,6 @@ impl UpdaterUi {
         }
     }
 
-    /// The update that can be installed, if one is available.
     pub fn available(&self) -> Option<&UpdateCheck> {
         match &self.status {
             UpdaterStatus::Available(check) => Some(check),
@@ -100,7 +87,6 @@ impl UpdaterUi {
         }
     }
 
-    /// Transition into the installing phase, returning the check to install.
     pub fn begin_install(&mut self) -> Option<UpdateCheck> {
         if !self.confirming {
             return None;
@@ -117,7 +103,6 @@ impl UpdaterUi {
         Some(check)
     }
 
-    /// Append one line of install output, keeping only the last five.
     pub fn push_line(&mut self, line: String) {
         if let UpdaterStatus::Installing { lines, .. } = &mut self.status {
             lines.push(line);
@@ -128,7 +113,6 @@ impl UpdaterUi {
         }
     }
 
-    /// Record the outcome of an install attempt.
     pub fn finish(&mut self, result: OperationResult) {
         self.status = if result.success {
             UpdaterStatus::Ready {
@@ -152,8 +136,6 @@ impl UpdaterUi {
     }
 }
 
-/// Banner row with inline actions. Callbacks come from `app_view` so this
-/// module never touches `ScopeApp` directly.
 pub fn updater_banner(
     ui: &UpdaterUi,
     can_act: bool,

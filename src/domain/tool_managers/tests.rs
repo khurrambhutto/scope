@@ -1,4 +1,3 @@
-//! Fixtures exercise manager identity, parsing, and fail-closed operations.
 use super::*;
 use crate::domain::operations::{Operation, OperationTarget};
 

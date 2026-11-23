@@ -1,5 +1,3 @@
-//! Measured inline-panel heights, eased without resetting the virtual list.
-
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -85,7 +83,6 @@ impl DetailTransition {
             .into_any_element()
     }
 
-    /// Runs before the list prepaints, invalidating only rows whose height moved.
     pub(super) fn layer(&self, list: ListState, entries: &[InstalledPackage]) -> AnyElement {
         let panels = self.panels.clone();
         let indices: HashMap<_, _> = panels

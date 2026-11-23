@@ -1,4 +1,3 @@
-//! Adapter shared by the three user tool managers.
 use super::{ScanReport, Scanner};
 use crate::domain::{package::PackageSource, system, tool_managers};
 use anyhow::Result;

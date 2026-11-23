@@ -1,5 +1,3 @@
-//! Explicit-scope deployment lookup and current-user app data, never runtimes.
-
 use anyhow::{bail, Result};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -58,8 +56,6 @@ pub(super) async fn discover(pkg: &InstalledPackage) -> Result<Discovery> {
 }
 
 fn add_data(discovery: &mut Discovery, root: PathBuf) {
-    // Normal flatpak uninstall does not use --delete-data. One parent row
-    // avoids double-counting cache/configuration alongside the same data tree.
     discovery.add(
         "User data",
         root.display().to_string(),

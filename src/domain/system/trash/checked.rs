@@ -1,11 +1,7 @@
-//! Bind a reversible move to the object that the user reviewed.
-
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 
-/// Recheck the reviewed identity before and after a private same-filesystem
-/// staging move. The callback must compare against a previously captured identity.
 pub async fn trash_checked(
     path: &Path,
     check: impl Fn(&Path) -> Result<()> + Send + 'static,
@@ -33,8 +29,6 @@ fn move_checked(path: &Path, trash: &Path, check: impl Fn(&Path) -> Result<()>) 
     if parent.canonicalize()? != parent {
         bail!("The reviewed parent directory changed or is linked");
     }
-    // Never let TempDir recursively delete a staged app/profile on an error.
-    // Keep the directory immediately; only remove it explicitly when empty.
     let staging = tempfile::Builder::new()
         .prefix(".scope-trash-")
         .tempdir_in(parent)?

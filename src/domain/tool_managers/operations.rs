@@ -1,4 +1,3 @@
-//! One typed command builder for tool previews and execution.
 use super::{inventory_recorded, validate, validate_package_name, ToolInstallation, UpdateRecipe};
 use crate::domain::{
     operations::{Operation, OperationPlan, OperationResult, PlanStep},
@@ -103,7 +102,6 @@ pub fn command(
                     bail!("Candidate violates the original Cargo version constraint");
                 }
                 args.extend(["--registry".into(), "crates-io".into()]);
-                // Preserve the user's original version range. Cargo checks and rebuilds the latest allowed version.
                 if let Some(requirement) = version_req {
                     args.extend(["--version".into(), requirement.clone()]);
                 }
@@ -237,12 +235,10 @@ pub async fn apply(
     on_line: &(dyn Fn(&str) + Send + Sync),
 ) -> OperationResult {
     let result = async {
-        // Kept here as well as backend probing so direct tool apply callers also fail closed.
         verify(id, installation, &plan.current_version).await?;
         let recipe = command(id, installation, plan.operation, &plan.target_version)?;
         let mut cmd = tokio::process::Command::new(&recipe.program);
         cmd.args(&recipe.args).envs(&installation.env).env("PIP_NO_INPUT", "1").env("GIT_TERMINAL_PROMPT", "0").current_dir(super::working_directory(installation)?);
-        // Builders may launch children. A dedicated group lets timeout stop those too.
         cmd.process_group(0);
         let timeout = if plan.operation == Operation::Update { Duration::from_secs(30 * 60) } else { Duration::from_secs(180) };
         let mut result = system::run_prepared(cmd, &recipe.summary, &[], timeout, on_line).await;

@@ -1,5 +1,3 @@
-//! Minimal `.desktop` (INI-ish) parser for the fields Scope needs.
-
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fs;
@@ -7,7 +5,6 @@ use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-/// A parsed launcher visible in the current desktop's app list.
 #[derive(Debug, Clone, Serialize)]
 pub struct DesktopApp {
     pub id: String,
@@ -19,12 +16,9 @@ pub struct DesktopApp {
     pub icon: Option<String>,
     pub categories: Vec<String>,
     pub terminal: bool,
-    /// Whether this launcher belongs in the current desktop's app list.
     pub menu_visible: bool,
 }
 
-/// Parse one `.desktop` file into a [`DesktopApp`], or `None` when it cannot be
-/// read or carries no usable `Name`.
 pub fn parse(id: &str, path: &Path) -> Option<DesktopApp> {
     const MAX_LAUNCHER_BYTES: u64 = 256 * 1024;
     let mut content = String::new();
@@ -81,7 +75,6 @@ pub fn parse(id: &str, path: &Path) -> Option<DesktopApp> {
     }
 
     let exec_raw = field(entry, "Exec").unwrap_or("").to_string();
-    // Only `Application` entries with an Exec are useful here; Link types etc. lack one.
     if exec_raw.is_empty() {
         return None;
     }
@@ -171,8 +164,6 @@ fn executable_file(path: &Path) -> bool {
 }
 
 fn desktop_visibility_matches(only_show_in: &str, not_show_in: &str, desktops: &[String]) -> bool {
-    // If launched outside a desktop session there is no reliable environment
-    // to match against; don't hide otherwise valid launchers on that basis.
     if desktops.is_empty() {
         return true;
     }

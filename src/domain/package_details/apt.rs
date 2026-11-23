@@ -1,5 +1,3 @@
-//! dpkg-owned files and conffiles, without walking shared system directories.
-
 use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

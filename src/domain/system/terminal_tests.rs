@@ -1,5 +1,3 @@
-//! Re-run command tests under a controlling terminal without changing host packages.
-
 use std::io::IsTerminal as _;
 use std::process::Stdio;
 
@@ -14,8 +12,6 @@ fn in_terminal_fixture(test: &str) -> bool {
         return true;
     }
 
-    // script supplies a controlling terminal; the nested test exercises Scope's
-    // real background process group, including SIGTTOU during terminal changes.
     let output = std::process::Command::new("script")
         .args([
             "--quiet",

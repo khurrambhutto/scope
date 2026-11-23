@@ -1,4 +1,3 @@
-//! Python tool candidates use the installed interpreter and recorded resolver settings.
 use super::{query_installation, ToolInstallation, UpdateRecipe};
 use crate::domain::package::InstalledPackage;
 use anyhow::{bail, Context, Result};
@@ -31,7 +30,6 @@ pub(super) async fn candidate(
                 "--format=json".into(),
                 "--disable-pip-version-check".into(),
             ];
-            // Exclude dependencies before querying indexes: a large GUI environment may contain hundreds.
             let local = query_installation(
                 installation,
                 &python,

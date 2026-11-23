@@ -1,5 +1,3 @@
-//! Preview-bound management of dedicated, user-owned extracted AppDir installs.
-
 use std::future::Future;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};

@@ -1,7 +1,3 @@
-//! Code editors and AI coding apps. Their data holds settings, extensions,
-//! accounts, chats, and workspaces, so it always needs a separate selection.
-//! Folders a vendor shares with its CLI (~/.cursor, ~/.gemini, ~/.claude,
-//! ~/.codex, the OpenCode CLI folders) and project checkouts are never offered.
 use super::{cache, config, data, home, home_cache, Rule, BASE, HOST_AND_CLASSIC_SNAP};
 
 const CODE: Rule = Rule {
@@ -29,8 +25,6 @@ const VSCODIUM: Rule = Rule {
         "VSCodium data folders: https://github.com/VSCodium/vscodium/blob/master/docs/index.md",
     ..BASE
 };
-// ~/.cursor is shared with the separate cursor-agent CLI (cli-config.json,
-// mcp.json, agents), as are ~/.config/cursor and ~/.local/state/cursor.
 const CURSOR: Rule = Rule {
     aliases: &["cursor"],
     places: &[
@@ -65,7 +59,6 @@ const SUBLIME_MERGE: Rule = Rule {
     evidence: "Sublime Merge data folder: https://www.sublimemerge.com/docs/packages",
     ..BASE
 };
-// ~/.kiro is shared with the Kiro CLI.
 const KIRO: Rule = Rule {
     aliases: &["kiro"],
     places: &[config("Kiro")],
@@ -73,8 +66,6 @@ const KIRO: Rule = Rule {
     evidence: "Kiro IDE data folder: https://kiro.dev/docs/ide/troubleshooting/",
     ..BASE
 };
-// ~/.gemini is shared with the Gemini CLI; only Antigravity's own subfolder
-// is offered.
 const ANTIGRAVITY: Rule = Rule {
     aliases: &["antigravity", "google-antigravity"],
     places: &[
@@ -86,7 +77,6 @@ const ANTIGRAVITY: Rule = Rule {
     evidence: "Observed with Google Antigravity on Ubuntu: Electron data in ~/.config/Antigravity and agent data in ~/.gemini/antigravity, beside the Gemini CLI's own files.",
     ..BASE
 };
-// ~/.t3/worktrees holds project checkouts and is never offered.
 const T3_CODE: Rule = Rule {
     aliases: &[
         "t3code",
@@ -112,8 +102,6 @@ const T3_CODE: Rule = Rule {
     evidence: "T3 Code desktop data (t3code-v2, migrated from t3code and T3 Code (Alpha)) and its ~/.t3 state: https://github.com/pingdotgg/t3code/blob/main/apps/desktop/src/app/DesktopUserData.ts, https://github.com/pingdotgg/t3code/blob/main/apps/desktop/src/app/DesktopStatePaths.ts",
     ..BASE
 };
-// The opencode CLI's own folders (~/.config/opencode, ~/.local/share/opencode,
-// ~/.local/state/opencode, ~/.cache/opencode) stay with the CLI.
 const OPENCODE_DESKTOP: Rule = Rule {
     aliases: &["opencode", "opencode-desktop", "ai.opencode.desktop"],
     places: &[
@@ -123,7 +111,6 @@ const OPENCODE_DESKTOP: Rule = Rule {
     evidence: "OpenCode desktop stores its data under its app ID: https://github.com/anomalyco/opencode/blob/HEAD/packages/desktop/src/main/lifecycle/configure.ts",
     ..BASE
 };
-// Claude Code's ~/.claude and ~/.claude.json belong to the CLI and stay.
 const CLAUDE_DESKTOP: Rule = Rule {
     aliases: &["claude-desktop", "com.anthropic.claude"],
     places: &[config("Claude"), config("Claude-3p")],

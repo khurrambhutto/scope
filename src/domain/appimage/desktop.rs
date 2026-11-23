@@ -1,9 +1,3 @@
-//! Launcher reading and Gear Lever-compatible launcher rewriting.
-//!
-//! An integrated launcher keeps every key the AppImage shipped, then points
-//! `TryExec`, `Exec`, action `Exec` lines, and `Icon` at the installed copy and
-//! records `X-AppImage-Version` and `X-AppImage-Name`, exactly like Gear Lever.
-
 use std::io::Read as _;
 use std::path::Path;
 
@@ -11,10 +5,8 @@ use anyhow::{bail, Context, Result};
 
 const MAX_LAUNCHER_BYTES: u64 = 256 * 1024;
 
-/// One `.desktop` file kept as ordered groups of raw lines.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesktopFile {
-    /// Lines before the first group header (comments).
     preamble: Vec<String>,
     groups: Vec<(String, Vec<String>)>,
 }
@@ -51,7 +43,6 @@ impl DesktopFile {
         file
     }
 
-    /// Unlocalized value of `key` in `group`.
     pub fn get(&self, group: &str, key: &str) -> Option<&str> {
         self.groups
             .iter()
@@ -68,7 +59,6 @@ impl DesktopFile {
         self.get("Desktop Entry", key)
     }
 
-    /// Set (or append) an unlocalized key in a group.
     fn set(&mut self, group: &str, key: &str, value: &str) {
         let Some((_, lines)) = self.groups.iter_mut().find(|(name, _)| name == group) else {
             return;
@@ -80,7 +70,6 @@ impl DesktopFile {
         {
             Some(existing) => *existing = line,
             None => {
-                // Keep trailing blank lines after the keys.
                 let at = lines
                     .iter()
                     .rposition(|line| !line.trim().is_empty())
@@ -118,7 +107,6 @@ impl DesktopFile {
     }
 }
 
-/// Launch settings carried over when an installed AppImage is replaced.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LaunchSettings {
     pub env: Vec<String>,
@@ -126,7 +114,6 @@ pub struct LaunchSettings {
 }
 
 impl LaunchSettings {
-    /// Read the environment and arguments of an unescaped `Exec` value.
     pub fn from_exec(exec: &str) -> Self {
         let (env, mut tokens) = split_env(tokenize(exec));
         if !tokens.is_empty() {
@@ -136,12 +123,6 @@ impl LaunchSettings {
     }
 }
 
-/// Build the installed launcher from the AppImage's own launcher.
-///
-/// `previous` keeps the installed launcher's environment and arguments on
-/// replacement, as Gear Lever does; a fresh install takes the shipped
-/// arguments and adds `DESKTOPINTEGRATION=1` so the AppImage does not try to
-/// integrate itself a second time.
 pub fn integrated_launcher(
     shipped: &DesktopFile,
     appimage: &Path,
@@ -215,7 +196,6 @@ pub fn integrated_launcher(
     Ok(file.to_text())
 }
 
-/// Split an `Exec` value into arguments, honouring desktop-entry quoting.
 pub fn tokenize(exec: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current = String::new();
@@ -251,7 +231,6 @@ pub fn tokenize(exec: &str) -> Vec<String> {
     out
 }
 
-/// Separate a leading `env VAR=value ...` prefix from the command.
 fn split_env(tokens: Vec<String>) -> (Vec<String>, Vec<String>) {
     let mut iter = tokens.into_iter().peekable();
     let mut env = Vec::new();
@@ -270,12 +249,10 @@ fn is_env_assignment(token: &str) -> bool {
     })
 }
 
-/// The program an `Exec` line runs, skipping an `env` prefix.
 pub fn exec_program(exec: &str) -> Option<String> {
     split_env(tokenize(exec)).1.into_iter().next()
 }
 
-/// Quote one argument per the desktop-entry `Exec` rules when needed.
 fn quote_exec_arg(arg: &str) -> String {
     const RESERVED: &str = " \t\n\"'\\><~|&;$*?#()`";
     if !arg.chars().any(|c| RESERVED.contains(c)) {
@@ -292,7 +269,6 @@ fn quote_exec_arg(arg: &str) -> String {
     out
 }
 
-/// Undo `.desktop` string escapes.
 pub fn unescape(value: &str) -> String {
     let mut out = String::new();
     let mut chars = value.chars();
@@ -313,7 +289,6 @@ pub fn unescape(value: &str) -> String {
     out
 }
 
-/// Escape a string value for a `.desktop` file line.
 fn escape_value(value: &str) -> String {
     value
         .replace('\\', "\\\\")

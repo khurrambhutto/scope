@@ -1,7 +1,6 @@
 use super::*;
 use tokio::task::JoinSet;
 
-/// Read-only timings for the actual scanner paths on this machine.
 #[tokio::test]
 #[ignore = "reads installed packages and queries update services"]
 async fn profile_live_scan() {

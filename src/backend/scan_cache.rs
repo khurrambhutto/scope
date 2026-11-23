@@ -1,4 +1,3 @@
-//! Persistent scan cache. The UI only sends complete, accepted snapshots.
 use super::Scan;
 use std::path::PathBuf;
 
@@ -18,7 +17,6 @@ pub(super) fn store(scan: Scan) {
     let _ = writer.send(scan);
 }
 
-/// Path of the persisted scan inside the XDG data directory.
 fn cache_path() -> Option<PathBuf> {
     let base = std::env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
@@ -28,13 +26,11 @@ fn cache_path() -> Option<PathBuf> {
     Some(base.join("scope").join("scan-cache.json"))
 }
 
-/// Load the previous session's scan, if any, so a cold start paints instantly.
 pub(super) fn read() -> Option<Scan> {
     let bytes = std::fs::read(cache_path()?).ok()?;
     serde_json::from_slice(&bytes).ok()
 }
 
-/// Persist a scan for the next launch.
 fn write(scan: &Scan, path: &std::path::Path) {
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);

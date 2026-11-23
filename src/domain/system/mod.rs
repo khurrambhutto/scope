@@ -1,10 +1,3 @@
-//! Shared command execution, timeouts, privilege escalation, and environment helpers.
-//!
-//! All package-manager access goes through here so timeouts and error handling
-//! stay consistent. The frontend never runs shell commands; the backend uses
-//! typed `std`/`tokio` `Command` invocations with explicit argv — never
-//! `sh -c` with frontend-provided strings.
-
 pub mod trash;
 
 #[cfg(test)]
@@ -24,11 +17,6 @@ const MAX_LINE_BYTES: usize = 16 * 1024;
 const MAX_STREAM_LINES: usize = 2_000;
 const TRUNCATED: &str = "\n[scope] output truncated\n";
 
-/// Failure of a command Scope tried to run.
-///
-/// A typed error (rather than a formatted `anyhow` string) lets callers
-/// distinguish "the tool isn't installed" from "it timed out" from "it exited
-/// non-zero", which is what per-source availability reporting needs.
 #[derive(Debug, thiserror::Error)]
 pub enum SystemError {
     #[error("failed to spawn {program}: {source}")]
@@ -47,11 +35,6 @@ pub enum SystemError {
     },
 }
 
-/// Captured result of a finished command, including non-zero exits.
-///
-/// Probe callers need to see *how* a command failed (e.g. "package not
-/// installed" vs "package manager broken"), so unlike [`capture_stdout`] this
-/// returns the output instead of turning it into an error.
 #[derive(Debug)]
 pub struct ProcessOutput {
     pub success: bool,
@@ -60,10 +43,6 @@ pub struct ProcessOutput {
     pub stderr: String,
 }
 
-/// Run a command and capture its full output with a timeout.
-///
-/// `Err` is reserved for spawn failures and timeouts; a non-zero exit is
-/// reported in the returned [`ProcessOutput`] for the caller to interpret.
 pub async fn capture_output(
     program: &str,
     args: &[&str],
@@ -110,7 +89,6 @@ pub async fn capture_output_context(
     let stdout = child.stdout.take().expect("piped stdout is available");
     let stderr = child.stderr.take().expect("piped stderr is available");
     let process_group = child.id();
-    // A descendant can keep inherited pipes open after the command exits.
     let captured = tokio::time::timeout(timeout, async {
         tokio::join!(
             child.wait(),
@@ -180,10 +158,6 @@ where
     output
 }
 
-/// Capture stdout of a command as a UTF-8 string, with a timeout.
-///
-/// Returns the stdout on success. If the command is missing, exits
-/// non-zero, or exceeds the timeout, this returns a typed [`SystemError`].
 pub async fn capture_stdout(
     program: &str,
     args: &[&str],
@@ -201,13 +175,11 @@ pub async fn capture_stdout(
     }
 }
 
-/// Whether a binary exists on `PATH`. Cheap availability probe for scanners.
 pub fn which(program: &str) -> bool {
     resolve(program).is_some()
 }
 
 pub fn resolve(program: &str) -> Option<std::path::PathBuf> {
-    // Prefer absolute / well-known locations, fall back to PATH search.
     if let Some(home) = std::env::var_os("HOME") {
         let candidate = std::path::Path::new(&home).join(".local/bin").join(program);
         if candidate.is_file() {
@@ -245,10 +217,8 @@ pub fn resolve(program: &str) -> Option<std::path::PathBuf> {
     })
 }
 
-/// Default per-command timeout for package scans.
 pub const SCAN_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Resolve a binary to an absolute path (pkexec and env cleanup prefer this).
 pub fn abs(bin: &str) -> String {
     for dir in ["/usr/bin", "/bin", "/usr/local/bin", "/usr/sbin", "/sbin"] {
         let p = format!("{dir}/{bin}");
@@ -259,11 +229,6 @@ pub fn abs(bin: &str) -> String {
     bin.to_string()
 }
 
-/// Build the command for an operation, honouring the auth method.
-///
-/// Returns the prepared [`Command`] (with `pkexec env
-/// DEBIAN_FRONTEND=noninteractive` prefix when elevated), a human-readable
-/// command string for logs, and the argv used.
 fn elevated_command(
     program: &str,
     args: &[&str],
@@ -302,11 +267,6 @@ fn elevated_command(
     (cmd, display_program, argv)
 }
 
-/// Read a child's stdout/stderr and forward it line-by-line.
-///
-/// Splits on both `\n` and `\r`: package managers draw progress bars by
-/// overwriting with carriage returns, and a `\n`-only reader would hide all of
-/// it until the command finishes. `\r\n` collapses to a single break.
 async fn pump<R>(mut reader: R, is_stderr: bool, tx: tokio::sync::mpsc::Sender<(bool, String)>)
 where
     R: tokio::io::AsyncRead + Unpin + Send + 'static,
@@ -340,16 +300,6 @@ where
     }
 }
 
-/// Run a command with an optional `pkexec env DEBIAN_FRONTEND=noninteractive`
-/// prefix, streaming each output line to `on_line` as it is produced, then
-/// capturing the combined output and enforcing a timeout.
-///
-/// stdout and stderr are read concurrently and interleaved; the final
-/// [`OperationResult::logs`] still separates them. `on_line` is called from the
-/// async runtime thread and must not block.
-///
-/// This is shared between uninstall and update operations. The frontend uses
-/// the streamed lines to show live progress during long package-manager runs.
 pub async fn run_elevated(
     program: &str,
     args: &[&str],
@@ -361,7 +311,6 @@ pub async fn run_elevated(
     run_prepared(cmd, &display_program, args, timeout, on_line).await
 }
 
-/// Stream a prepared typed command. The summary is display-only and may redact credentials.
 pub async fn run_prepared(
     mut cmd: Command,
     display_program: &str,
@@ -371,8 +320,6 @@ pub async fn run_prepared(
 ) -> OperationResult {
     cmd.process_group(0);
     cmd.kill_on_drop(true)
-        // APT changes terminal modes when stdin is a TTY, which can stop this
-        // background process group with SIGTTOU. Polkit owns authentication.
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
@@ -393,8 +340,6 @@ pub async fn run_prepared(
     };
     let process_group = child.id();
 
-    // Seed the live log so the panel is never blank while the command (or a
-    // Polkit password prompt) is pending.
     if args.is_empty() {
         on_line(&format!("[scope] Running: {display_program}"));
     } else {
@@ -559,7 +504,6 @@ mod tests {
         let seen = Mutex::new(Vec::new());
         let sink = |line: &str| seen.lock().unwrap().push(line.to_string());
 
-        // `printf "a\rb\n"` mimics a progress bar: two updates split by CR.
         let out = run_elevated(
             "printf",
             &["a\\rb\\n"],

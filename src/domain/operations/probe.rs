@@ -1,12 +1,3 @@
-//! Targeted single-package state probes for apply-time revalidation.
-//!
-//! Applying a plan must re-check the live system first, but a full `scan_all()`
-//! puts seconds — and network calls — between the user's confirmation and the
-//! Polkit password dialog. These probes ask one cheap question per source ("is
-//! this package still installed, at which version, and does an update still
-//! exist?") so the dialog appears almost immediately while keeping the
-//! preview-first, backend-validated safety model intact.
-
 use std::time::Duration;
 
 use anyhow::Result;
@@ -14,16 +5,10 @@ use anyhow::Result;
 use crate::domain::package::{InstallScope, PackageSource};
 use crate::domain::system::capture_output;
 
-/// Live state of a single package, probed right before an operation runs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProbedPackage {
-    /// Whether the package is currently installed.
     pub present: bool,
-    /// Installed version when known. Used to reject plans whose package
-    /// changed since preview.
     pub version: Option<String>,
-    /// Whether an update is available, when that is cheap to determine (APT).
-    /// `None` means unknown and must not be read as "no update".
     pub has_update: Option<bool>,
 }
 
@@ -45,13 +30,9 @@ impl ProbedPackage {
     }
 }
 
-/// Probe timeout for local metadata queries.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
-/// snapd talks to its daemon over D-Bus and can hang; keep the scanner's
-/// tighter budget (see `scanner::snap`).
 const SNAP_PROBE_TIMEOUT: Duration = Duration::from_secs(8);
 
-/// Probe the full target; user tools require their captured manager context.
 pub async fn probe_target(plan: &super::OperationPlan) -> Result<ProbedPackage> {
     if let super::OperationTarget::Extracted { installation } = &plan.target {
         crate::domain::extracted_app::verify(installation)?;
@@ -92,10 +73,6 @@ pub async fn probe_target(plan: &super::OperationPlan) -> Result<ProbedPackage> 
     }
 }
 
-/// Probe the current state of one package.
-///
-/// `Err` means "could not verify" — callers must fail closed and refuse to
-/// execute the plan rather than assume the package is gone.
 pub async fn probe_package(
     source: PackageSource,
     package_id: &str,
@@ -149,8 +126,6 @@ async fn probe_apt(pkg: &str) -> Result<ProbedPackage> {
     Ok(probed)
 }
 
-/// Update availability from `apt-cache policy` (local metadata only, no
-/// network refresh).
 async fn apt_has_update(pkg: &str) -> Option<bool> {
     let out = capture_output("apt-cache", &["policy", pkg], PROBE_TIMEOUT)
         .await
@@ -180,7 +155,6 @@ async fn probe_snap(pkg: &str) -> Result<ProbedPackage> {
 }
 
 async fn probe_flatpak(app_id: &str, scope: Option<InstallScope>) -> Result<ProbedPackage> {
-    // Scope comes from the plan (originally from the scan), never re-guessed.
     let scope_flag = match scope {
         Some(InstallScope::User) => "--user",
         Some(InstallScope::System) => "--system",
@@ -214,20 +188,16 @@ async fn probe_appimage(path: &str) -> Result<ProbedPackage> {
     }
 }
 
-/// Parse `dpkg-query -f='${Status}\t${Version}'` output into (status, version).
 fn parse_dpkg_query(stdout: &str) -> Option<(String, String)> {
     let line = stdout.lines().next()?.trim();
     let (status, version) = line.split_once('\t')?;
     Some((status.trim().to_string(), version.trim().to_string()))
 }
 
-/// `install ok installed` means actually installed; states like
-/// `deinstall ok config-files` or `purge ok not-installed` do not.
 fn dpkg_status_installed(status: &str) -> bool {
     status.split_whitespace().last() == Some("installed")
 }
 
-/// Parse the `Installed:`/`Candidate:` lines of `apt-cache policy` output.
 fn parse_apt_policy(stdout: &str) -> (Option<String>, Option<String>) {
     let mut installed = None;
     let mut candidate = None;
@@ -246,8 +216,6 @@ fn has_update_from_policy(installed: &str, candidate: &str) -> bool {
     installed != "(none)" && candidate != "(none)" && installed != candidate
 }
 
-/// Extract the version column (2nd) from `snap list <name>` output, skipping
-/// the header row.
 fn parse_snap_list_version(stdout: &str) -> Option<String> {
     stdout
         .lines()
@@ -257,8 +225,6 @@ fn parse_snap_list_version(stdout: &str) -> Option<String> {
         .find_map(|l| l.split_whitespace().nth(1).map(|v| v.to_string()))
 }
 
-/// Extract the version column for `app_id` from
-/// `flatpak list --columns=application,version` (tab-separated).
 fn find_flatpak_version(stdout: &str, app_id: &str) -> Option<String> {
     stdout.lines().find_map(|line| {
         let (id, version) = line.split_once('\t')?;

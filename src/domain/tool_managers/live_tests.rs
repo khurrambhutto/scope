@@ -1,4 +1,3 @@
-//! Opt-in checks never operate on an existing working tool installation.
 use super::*;
 use crate::domain::operations::{self as plans, Operation};
 
@@ -111,7 +110,6 @@ async fn apply_preview(pkg: &InstalledPackage, operation: Operation) {
 }
 
 async fn wheel(context: &ToolInstallation, directory: &std::path::Path, version: &str) {
-    // A dependency-free fixture wheel, created without building or importing app code.
     const SCRIPT: &str = r#"
 import sys, pathlib, zipfile
 root, version = pathlib.Path(sys.argv[1]), sys.argv[2]

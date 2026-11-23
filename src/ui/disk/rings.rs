@@ -1,9 +1,3 @@
-//! GPUI element that paints the sunburst from a laid-out frame.
-//!
-//! One canvas draws the tracks, segments, selection outline and hub, including
-//! its text. Text is painted by the canvas so it scales with the rings. Corners
-//! are exact quarter circles, because lyon's round line joins are not exposed.
-
 use std::cell::Cell;
 use std::f32::consts::PI;
 use std::rc::Rc;
@@ -19,49 +13,28 @@ use super::geometry::{
 };
 use crate::theme;
 
-/// Opacity multiplier for segments that are not lit while something is hovered.
 const DIM: f32 = 0.22;
-/// Lightness multiplier for the hovered segment, a stand-in for the prototype's brightness filter.
 const HOT_BRIGHTNESS: f32 = 1.18;
 const OUTLINE_WIDTH: f32 = 1.6;
-/// Hit testing ignores segments fainter than this, so fading ones cannot be clicked.
 const HIT_MIN_OPACITY: f32 = 0.5;
-/// Cubic handle length for a quarter circle, as a fraction of the radius.
 const KAPPA: f32 = 0.552_284_8;
 
-/// Everything the ring element draws. `frame` is the output of
-/// `motion::Transition::sample`, and it can be empty.
 pub struct RingsProps {
-    /// Segments with their opacity, in paint order.
     pub frame: Vec<(Segment, f32)>,
-    /// Category colour for each segment, already shaded by the caller.
     pub colors: Rc<dyn Fn(&Segment) -> Hsla>,
-    /// Key under the pointer. Unlit segments dim to `DIM` while this is set.
     pub hovered: Option<u64>,
-    /// Keys that stay lit while hovering.
     pub lit: Rc<dyn Fn(u64) -> bool>,
-    /// Key whose outline is drawn. Pass `None` while the frame is tweening.
     pub selected: Option<u64>,
-    /// Centred hub lines: size (large), name, and sub-line.
     pub hub_lines: [SharedString; 3],
-    /// Small line above the hub, shown when zoomed in.
     pub hub_up_label: Option<SharedString>,
 }
 
-/// A click on the rings. `Segment` carries an index into `RingsProps::frame`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RingClick {
     Segment(usize),
     Hub,
 }
 
-/// Renders the rings in a square centred in the parent. It scales to
-/// `min(width, height) / DESIGN_SIZE`.
-///
-/// `on_hover` fires with the frame index under the pointer, or `None`, and
-/// only when that index changes. `on_click` fires with a hub or segment click.
-/// The cursor is a pointer while `hovered` is set, so callers should set it
-/// from `on_hover`.
 pub fn rings(
     id: impl Into<ElementId>,
     props: RingsProps,
@@ -132,13 +105,10 @@ pub fn rings(
     })
 }
 
-/// Maps design units to window pixels for the square that fits some bounds.
 #[derive(Clone, Copy, Debug, Default)]
 struct Fit {
-    /// Top-left of the design square, in window pixels.
     x: f32,
     y: f32,
-    /// Pixels per design unit. Zero until the element has been laid out.
     scale: f32,
 }
 
@@ -153,7 +123,6 @@ impl Fit {
         }
     }
 
-    /// Window point for a design point relative to the centre.
     fn point(&self, (x, y): (f32, f32)) -> Point<Pixels> {
         point(
             px(self.x + (CENTRE + x) * self.scale),
@@ -165,7 +134,6 @@ impl Fit {
         px(design * self.scale)
     }
 
-    /// Design point relative to the centre for a window point, or `None` before layout.
     fn design(&self, p: Point<Pixels>) -> Option<(f32, f32)> {
         (self.scale > 0.).then(|| {
             (
@@ -242,7 +210,6 @@ fn radius(fit: &Fit, design: f32) -> Point<Pixels> {
     point(fit.len(design), fit.len(design))
 }
 
-/// Plain annular sector, as used for the selection outline.
 fn sector(b: &mut PathBuilder, fit: &Fit, arc: Arc) {
     let large = arc.a1 - arc.a0 > PI;
     b.move_to(fit.point(polar(arc.r1, arc.a0)));
@@ -264,7 +231,6 @@ fn sector(b: &mut PathBuilder, fit: &Fit, arc: Arc) {
     b.close();
 }
 
-/// Full circle of radius `r`, built from two half arcs.
 fn circle(b: &mut PathBuilder, fit: &Fit, r: f32) {
     let top = polar(r, 0.);
     let bottom = polar(r, PI);
@@ -274,9 +240,6 @@ fn circle(b: &mut PathBuilder, fit: &Fit, r: f32) {
     b.close();
 }
 
-/// The sector dilated by its corner radius, so every corner is a quarter circle.
-/// The straight edges are offset by the corner radius, and the arcs sit at
-/// `r1 + corner` and `r0 - corner`.
 fn rounded(b: &mut PathBuilder, fit: &Fit, draw: DrawArc) {
     let DrawArc {
         a0,
@@ -291,7 +254,6 @@ fn rounded(b: &mut PathBuilder, fit: &Fit, draw: DrawArc) {
     let (n0, n1) = (radial(a0), radial(a1));
     let large = a1 - a0 > PI;
 
-    // Outer-start corner: from the start edge's offset line onto the outer arc.
     let start = offset(polar(r1, a0), t0, -c);
     b.move_to(fit.point(start));
     corner(b, fit, start, polar(outer, a0), n0, t0, c);
@@ -304,7 +266,6 @@ fn rounded(b: &mut PathBuilder, fit: &Fit, draw: DrawArc) {
         fit.point(polar(outer, a1)),
     );
 
-    // Outer-end corner, then the end edge inward to the inner-end corner.
     let outer_end = polar(outer, a1);
     let end_outer = offset(polar(r1, a1), t1, c);
     corner(b, fit, outer_end, end_outer, t1, scale(n1, -1.), c);
@@ -329,16 +290,12 @@ fn rounded(b: &mut PathBuilder, fit: &Fit, draw: DrawArc) {
         fit.point(polar(inner, a0)),
     );
 
-    // Inner-start corner, then the start edge back out to the first point.
     let inner_start = polar(inner, a0);
     let end_start = offset(polar(r0, a0), t0, -c);
     corner(b, fit, inner_start, end_start, scale(t0, -1.), n0, c);
     b.close();
 }
 
-/// Quarter-circle cubic from `from` to `to`. The tangents are the unit
-/// directions of travel at each end. Going around the corner needs no sweep
-/// flag, so it cannot pick the wrong side.
 fn corner(
     b: &mut PathBuilder,
     fit: &Fit,
@@ -354,12 +311,10 @@ fn corner(
     b.cubic_bezier_to(fit.point(to), fit.point(control_a), fit.point(control_b));
 }
 
-/// Unit vector of increasing angle at `a`, along the arc.
 fn tangent(a: f32) -> (f32, f32) {
     (a.cos(), a.sin())
 }
 
-/// Unit vector pointing outward from the centre at `a`.
 fn radial(a: f32) -> (f32, f32) {
     polar(1., a)
 }
@@ -372,7 +327,6 @@ fn scale(v: (f32, f32), k: f32) -> (f32, f32) {
     (v.0 * k, v.1 * k)
 }
 
-/// One centred line of hub text. `size` is in design units.
 struct HubLine {
     text: SharedString,
     size: f32,
@@ -422,7 +376,6 @@ fn paint_hub(props: &RingsProps, fit: &Fit, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// Paints one hub line centred horizontally, with its box starting at `top`.
 fn paint_line(
     window: &mut Window,
     cx: &mut App,

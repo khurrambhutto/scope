@@ -1,9 +1,3 @@
-//! SHA-1 and SHA-256 digests of AppImages, cached by file identity.
-//!
-//! zsync manifests publish SHA-1 and GitHub release assets publish SHA-256,
-//! so both are computed in one pass. Rescans reuse the result while the file's
-//! size and modification time are unchanged.
-
 use std::collections::HashMap;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -25,7 +19,6 @@ fn cache() -> &'static Mutex<HashMap<Key, Digests>> {
     CACHE.get_or_init(Default::default)
 }
 
-/// Digests of a file, reusing a cached result for an unchanged file.
 pub fn digests(path: &Path) -> Result<Digests> {
     let (size, modified) = super::identity(path)?;
     let key = (path.to_path_buf(), size, modified);
@@ -39,7 +32,6 @@ pub fn digests(path: &Path) -> Result<Digests> {
     Ok(computed)
 }
 
-/// Hash a file without consulting the cache.
 pub fn compute(path: &Path) -> Result<Digests> {
     let mut file = std::fs::File::open(path)?;
     let mut sha1 = sha1::Sha1::new();

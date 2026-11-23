@@ -1,10 +1,3 @@
-//! Parallel directory walk that streams partial snapshots of the disk usage tree.
-//!
-//! Each directory is one task: it lists its entries, classifies itself, writes
-//! its node and totals under one arena lock, then spawns its subdirectories.
-//! Totals propagate to every ancestor as each directory completes, so parent
-//! sizes are exact at the end and roughly right in between.
-
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashSet};
 use std::fs::{self, DirEntry};
@@ -18,7 +11,6 @@ use super::classify::{classify_dir, DiskCategory, XdgDirs};
 use super::mounts::{device_is_rotational, mount_for, read_mounts, MountEntry, MountTable};
 use super::tree::{Builder, DiskNode, DiskTree, NodeId, NodeKind};
 
-/// Filesystem space numbers in bytes, from `statvfs`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct FsUsage {
     pub total: u64,
@@ -26,21 +18,15 @@ pub struct FsUsage {
     pub free: u64,
 }
 
-/// What to scan and how often to report.
 #[derive(Clone, Debug)]
 pub struct ScanOptions {
     pub home: PathBuf,
-    /// Also walk `/` excluding HOME and the skipped mounts.
     pub include_system: bool,
-    /// Depth limit for partial snapshots; the final snapshot is never pruned.
     pub snapshot_depth: usize,
-    /// Minimum time between partial snapshots.
     pub snapshot_interval: Duration,
-    /// Worker threads. `None` picks a count from the CPU count and the disk type.
     pub threads: Option<usize>,
 }
 
-/// One progress report from [`scan`].
 #[derive(Clone, Debug)]
 pub struct ScanProgress {
     pub tree: Arc<DiskTree>,
@@ -50,7 +36,6 @@ pub struct ScanProgress {
     pub entries_seen: u64,
 }
 
-/// Folding thresholds. Tests lower them to exercise the large-file path cheaply.
 #[derive(Clone, Copy, Debug)]
 struct Tuning {
     large_file_min: u64,
@@ -66,7 +51,6 @@ impl Default for Tuning {
     }
 }
 
-/// Top-level system paths that are never walked.
 const SYSTEM_SKIP: [&str; 4] = ["/proc", "/sys", "/dev", "/run"];
 const SEEN_SHARDS: usize = 64;
 const MAX_THREADS: usize = 16;
@@ -74,11 +58,6 @@ const ROTATIONAL_THREADS: usize = 2;
 const WORKER_STACK_BYTES: usize = 4 * 1024 * 1024;
 const BLOCK_BYTES: u64 = 512;
 
-/// Scans disk usage. Blocking: call from a background thread.
-///
-/// Sends partial snapshots at most every `snapshot_interval`, then exactly one
-/// final snapshot with `complete == true`. A cancelled scan returns early
-/// without a final snapshot.
 pub fn scan(
     options: &ScanOptions,
     cancel: &AtomicBool,
@@ -87,8 +66,6 @@ pub fn scan(
     run(options, cancel, Tuning::default(), on_progress);
 }
 
-/// Statvfs numbers for the filesystem holding `home`, plus `/` when it is a different
-/// filesystem. Zeroed when `home` cannot be queried.
 pub fn filesystem_usage(home: &Path, mounts: &[MountEntry]) -> FsUsage {
     let mut usage = statvfs_usage(home).unwrap_or_default();
     let home_source = mount_for(mounts, home).map(|m| m.source.as_str());
@@ -120,7 +97,6 @@ fn statvfs_usage(path: &Path) -> Option<FsUsage> {
     })
 }
 
-/// Class inherited by a directory's children, or the fixed class of a root.
 #[derive(Clone, Debug)]
 struct Class {
     category: DiskCategory,
@@ -129,7 +105,6 @@ struct Class {
     read_only: bool,
 }
 
-/// Shared state for one scan.
 struct Ctx<'a> {
     home: PathBuf,
     xdg: XdgDirs,
@@ -180,7 +155,6 @@ fn run(
                 Some(pool) => pool.install(walk),
                 None => walk(),
             }
-            // Dropping the sender tells the reporter the walk is over.
             drop(done_tx);
         });
         while let Err(mpsc::RecvTimeoutError::Timeout) =
@@ -239,10 +213,6 @@ fn walk_roots(ctx: &Ctx, home_id: NodeId, system_id: Option<NodeId>) {
     }
 }
 
-/// Lists one directory, writes its node, then walks its subdirectories in parallel.
-///
-/// `parent` is the class the directory inherits from. `is_root` means `parent`
-/// is already this directory's final class.
 fn walk_dir(ctx: &Ctx, path: &Path, id: NodeId, name: &str, parent: &Class, is_root: bool) {
     if ctx.is_cancelled() {
         return;
@@ -303,7 +273,6 @@ fn resolve(
     }
 }
 
-/// What one directory listing produced before it is written to the arena.
 #[derive(Default)]
 struct Collected {
     subdirs: Vec<(String, PathBuf)>,
@@ -335,7 +304,6 @@ impl Collected {
         if name == "CACHEDIR.TAG" && file_type.is_file() {
             self.has_tag = true;
         }
-        // Symlinks are never followed: `entry.metadata()` describes the link itself.
         let Ok(meta) = entry.metadata() else {
             return;
         };
@@ -347,7 +315,6 @@ impl Collected {
     }
 }
 
-/// File sizes of one directory: the largest few kept, the rest folded.
 #[derive(Default)]
 struct Local {
     large: BinaryHeap<Reverse<(u64, String)>>,
@@ -376,7 +343,6 @@ impl Local {
         self.other_count += 1;
     }
 
-    /// The kept large files, largest first.
     fn take_large(&mut self) -> Vec<(u64, String)> {
         let mut files: Vec<(u64, String)> = std::mem::take(&mut self.large)
             .into_iter()
@@ -392,8 +358,6 @@ impl Ctx<'_> {
         self.cancel.load(Ordering::Relaxed)
     }
 
-    /// Directories the walk must not enter: unwanted mounts, and HOME and the
-    /// virtual top-level paths while walking the system root.
     fn skip_dir(&self, path: &Path, system: bool) -> bool {
         if system && (path == self.home || SYSTEM_SKIP.iter().any(|skip| path == Path::new(skip))) {
             return true;
@@ -415,8 +379,6 @@ impl Ctx<'_> {
         (home, system)
     }
 
-    /// Writes a directory's class, child nodes and file totals, and propagates the totals.
-    /// Returns the ids of the subdirectory nodes, in the order of `collected.subdirs`.
     fn attach(&self, id: NodeId, own: &Class, collected: &mut Collected) -> Vec<NodeId> {
         let mut arena = lock(&self.arena);
         set_class(arena.node_mut(id), own);
@@ -454,7 +416,6 @@ impl Ctx<'_> {
         self.unreadable_dirs.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// Pruned copy of the arena for a partial snapshot.
     fn snapshot(&self, depth: usize) -> DiskTree {
         lock(&self.arena).pruned(depth, &self.home)
     }
@@ -522,7 +483,6 @@ fn other_label(count: u64) -> String {
     }
 }
 
-/// Inodes already counted: hard-linked files and directories reached twice (bind mounts).
 struct SeenSet {
     shards: Vec<Mutex<HashSet<(u64, u64)>>>,
 }
@@ -536,7 +496,6 @@ impl SeenSet {
         }
     }
 
-    /// Records the inode. Returns false when it was already recorded.
     fn insert(&self, dev: u64, ino: u64) -> bool {
         let shard = ((dev ^ ino) as usize) % SEEN_SHARDS;
         lock(&self.shards[shard]).insert((dev, ino))
@@ -559,7 +518,6 @@ mod tests {
         }
     }
 
-    /// All progress reports of a scan over `home` with `tuning`.
     fn run_scan(home: &Path, tuning: Tuning, interval: Duration) -> Vec<ScanProgress> {
         let cancel = AtomicBool::new(false);
         let mut out = Vec::new();
@@ -569,7 +527,6 @@ mod tests {
         out
     }
 
-    /// The final, complete tree of a scan with no partial snapshots.
     fn final_tree(home: &Path, tuning: Tuning) -> Arc<DiskTree> {
         let mut all = run_scan(home, tuning, Duration::from_secs(3600));
         let last = all.pop().expect("final snapshot");
@@ -581,7 +538,6 @@ mod tests {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent).expect("mkdir");
         }
-        // Pseudo-random data so compressing filesystems cannot shrink the allocation.
         let mut state = len as u64 * 2_654_435_761 + 1;
         let data: Vec<u8> = (0..len)
             .map(|_| {
@@ -598,7 +554,6 @@ mod tests {
         fs::symlink_metadata(path).expect("stat").blocks() * BLOCK_BYTES
     }
 
-    /// Allocated bytes of every non-directory under `root`, hard links counted once.
     fn expected_bytes(root: &Path) -> u64 {
         let mut seen = HashSet::new();
         let mut total = 0;
@@ -730,7 +685,6 @@ mod tests {
 
         let tree = final_tree(home, tuning);
         let big = tree.node(find(&tree, "big"));
-        // Children are sorted by size, so the folded group (about 350 KB) comes first.
         let folded = allocated(&home.join("big/c200.bin")) + allocated(&home.join("big/d150.bin"));
         let other = big
             .children
@@ -785,7 +739,6 @@ mod tests {
         write_file(&locked.join("secret.bin"), 1_000);
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o000)).expect("chmod");
         if fs::read_dir(&locked).is_ok() {
-            // Running as root: permissions do not restrict reads.
             fs::set_permissions(&locked, fs::Permissions::from_mode(0o755)).expect("chmod");
             return;
         }

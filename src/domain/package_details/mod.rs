@@ -1,5 +1,3 @@
-//! Source-aware, read-only installed footprints. Rows never authorize deletion.
-
 mod apt;
 mod cleanup;
 mod flatpak;
@@ -23,10 +21,8 @@ pub const MEASURING_NOTE: &str = "Measuring…";
 pub enum DetailEffect {
     Removed,
     Kept,
-    /// Detected user data that requires the fresh uninstall review.
     Review,
     Unverified,
-    /// A detected file or footprint without an uninstall ownership claim.
     Informational,
 }
 
@@ -56,7 +52,6 @@ impl PackageDetails {
         self.effect_size(DetailEffect::Review)
     }
 
-    /// Only sizes of affected package-owned items, never net freed disk space.
     pub fn removal_size(&self) -> Measurement {
         self.effect_size(DetailEffect::Removed)
     }

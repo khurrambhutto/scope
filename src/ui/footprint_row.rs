@@ -1,4 +1,3 @@
-//! Shared compact label / path / size layout for details and uninstall review.
 use crate::theme;
 use gpui_kit::prelude::*;
 use gpui_kit::{div, px, AnyElement, FontWeight};

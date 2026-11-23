@@ -1,8 +1,6 @@
-//! Ownership checks shared by tool plans and footprint inspection.
 use super::{home, validate_name, ToolInstallation};
 use anyhow::{bail, Context, Result};
 
-/// User ownership is checked before preview, apply, or footprint measurement.
 pub fn validate(installation: &ToolInstallation) -> Result<()> {
     use std::os::unix::fs::MetadataExt;
     let javascript = matches!(

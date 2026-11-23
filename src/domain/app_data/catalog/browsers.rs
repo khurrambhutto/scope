@@ -1,7 +1,3 @@
-//! Browser profiles hold passwords, cookies, and history, so their data always
-//! needs a separate selection. Each channel has its own folders; the vendor's
-//! parent folder and the folders other apps write (native-messaging hosts)
-//! are never offered.
 use super::{cache, config, home, Rule, BASE};
 
 const CHROMIUM: &str = "Chromium-based user data and cache folders: https://chromium.googlesource.com/chromium/src/+/HEAD/docs/user_data_dir.md";
@@ -32,8 +28,6 @@ const CHROME_DEV: Rule = Rule {
     evidence: CHROMIUM,
     ..BASE
 };
-// Ubuntu's chromium-browser package and the strict chromium Snap keep data in
-// ~/snap/chromium, so only unsandboxed builds named chromium qualify.
 const CHROMIUM_BROWSER: Rule = Rule {
     aliases: &["chromium"],
     places: &[config("chromium"), cache("chromium")],
@@ -128,7 +122,6 @@ const OPERA_DEVELOPER: Rule = Rule {
     evidence: CHROMIUM,
     ..BASE
 };
-// Observed with helium-bin 0.21.1.1 from pkg.helium.computer on Ubuntu.
 const HELIUM: Rule = Rule {
     aliases: &["helium-bin", "helium", "helium-browser", "net.imput.helium"],
     places: &[config("net.imput.helium"), cache("net.imput.helium")],
@@ -136,10 +129,6 @@ const HELIUM: Rule = Rule {
     evidence: "Helium (imput) uses its app ID net.imput.helium for its profile and cache folders: https://github.com/imputnet/helium-linux",
     ..BASE
 };
-// Firefox channels share ~/.mozilla/firefox through one profiles.ini, so they
-// are one rule and keep each other's profiles while any channel remains.
-// Ubuntu's firefox package installs the strict Snap, which another
-// installation of the same name then claims.
 const FIREFOX_ALL: Rule = Rule {
     aliases: &[
         "firefox",

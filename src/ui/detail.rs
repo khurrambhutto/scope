@@ -1,5 +1,3 @@
-//! One compact inline footprint panel for every package source.
-
 use gpui_kit::prelude::*;
 use gpui_kit::{div, px, AnyElement};
 

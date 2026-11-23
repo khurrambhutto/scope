@@ -1,21 +1,3 @@
-//! Snap scanner.
-//!
-//! Strategy: parse `snap list` for installed snaps and skip base/runtime snaps
-//! (core, bare, snapd, gtk-*, gnome-*).
-//!
-//! Two platform realities shape this scanner:
-//!
-//! 1. Every `snap` subcommand talks to `snapd` over the system bus, and a busy,
-//!    restarting, or unreachable daemon makes them hang instead of fail. Each
-//!    invocation is bounded by the much shorter `SNAP_TIMEOUT`, so a wedged
-//!    daemon surfaces as a per-source error rather than stalling the whole scan.
-//! 2. `snap list` cannot report sizes, and measuring the mounted
-//!    `/snap/<name>/current` tree means walking every file in the snap (one
-//!    `du` process per snap in the naive form). Sizes come from a single listing
-//!    of `/var/lib/snapd/snaps/<name>_<revision>.snap` — the compressed image
-//!    snapd actually stores and mounts — and only snaps with no image on disk
-//!    fall back to one batched `du` pass.
-
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::Path;
@@ -30,14 +12,10 @@ use crate::domain::system::{capture_output, capture_stdout, which, SystemError};
 
 pub struct SnapScanner;
 
-/// Bound for every `snap` invocation. Snapd answers over the system bus, so a
-/// request can block far longer than reading local files ever would.
 const SNAP_TIMEOUT: Duration = Duration::from_secs(8);
 
-/// Cap on the fallback `du` pass for snaps with no image file on disk.
 const MOUNTED_SIZE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Directory holding the revision images snapd mounts at `/snap/<name>/current`.
 const SNAPS_DIR: &str = "/var/lib/snapd/snaps";
 
 impl Scanner for SnapScanner {
@@ -61,7 +39,6 @@ impl Scanner for SnapScanner {
     }
 }
 
-/// One parsed row of `snap list`.
 struct SnapRow {
     name: String,
     version: String,
@@ -69,7 +46,6 @@ struct SnapRow {
 }
 
 async fn scan() -> Result<Vec<InstalledPackage>> {
-    // Whitespace columns: Name Version Rev Tracking Publisher Notes
     let output = capture_stdout("snap", &["list"], SNAP_TIMEOUT)
         .await
         .context("snap list")?;
@@ -118,12 +94,6 @@ fn package_from_row(row: SnapRow, size_bytes: u64, snap_root: &Path) -> Installe
     pkg
 }
 
-/// On-disk size of every installed snap, keyed by snap name.
-///
-/// The fast path is a single `read_dir` of snapd's image directory: the
-/// `<name>_<revision>.snap` image is what snapd stores and mounts, so its length
-/// is the space the snap actually occupies. Snaps without a matching image fall
-/// back to one batched `du` over their mounted trees.
 async fn snap_sizes(rows: &[SnapRow]) -> HashMap<String, u64> {
     let images = read_snap_images();
     let mut sizes = HashMap::with_capacity(rows.len());
@@ -144,12 +114,10 @@ async fn snap_sizes(rows: &[SnapRow]) -> HashMap<String, u64> {
     sizes
 }
 
-/// Snapd stores each revision as `<name>_<revision>.snap`.
 fn image_stem(name: &str, revision: &str) -> String {
     format!("{name}_{revision}")
 }
 
-/// Index the `.snap` images snapd has on disk, keyed by image stem.
 fn read_snap_images() -> HashMap<String, u64> {
     let mut images = HashMap::new();
     let Ok(entries) = std::fs::read_dir(SNAPS_DIR) else {
@@ -170,10 +138,6 @@ fn read_snap_images() -> HashMap<String, u64> {
     images
 }
 
-/// Fallback for snaps with no image file: one `du -sbL` over every mounted
-/// `/snap/<name>/current`. `du` exits non-zero when it meets an unreadable file
-/// (some snaps ship broken symlinks) while still printing totals for the paths it
-/// could read, so stdout is parsed regardless of exit status.
 async fn measure_mounted(names: &[String]) -> HashMap<String, u64> {
     let targets: Vec<std::path::PathBuf> = names
         .iter()
@@ -198,12 +162,6 @@ async fn measure_mounted(names: &[String]) -> HashMap<String, u64> {
     parse_du_totals(&out.stdout)
 }
 
-/// Parse `du` totals into a snap-name to bytes map.
-///
-/// `du` prints `<bytes>\t<path>` for each requested path. Only lines carrying
-/// both a parsable size and a `/snap/<name>/current` path are kept, which makes
-/// this tolerant of partial output and of `du` diagnostics that leak onto stdout.
-/// Snap names cannot contain spaces, so whitespace splitting is unambiguous here.
 fn parse_du_totals(stdout: &str) -> HashMap<String, u64> {
     let mut sizes = HashMap::new();
     for line in stdout.lines() {
@@ -224,7 +182,6 @@ fn parse_du_totals(stdout: &str) -> HashMap<String, u64> {
     sizes
 }
 
-/// Run `snap refresh --list` and mark snaps that have available updates.
 async fn check_updates(report: &mut ScanReport) {
     if report.packages.is_empty() {
         return;
@@ -338,9 +295,6 @@ mod tests {
         );
     }
 
-    /// `du` can exit non-zero (unreadable files inside a snap) while still
-    /// printing totals for the paths it could read, so the parser must accept
-    /// clean totals mixed with diagnostics.
     #[test]
     fn du_totals_keep_snap_paths_and_skip_noise() {
         let stdout = "1234437173\t/snap/vlc/current\n4096\t/snap/code/current\n\
@@ -357,7 +311,6 @@ mod tests {
         assert!(sizes.is_empty());
     }
 
-    /// The scrubber must keep real apps while hiding runtimes and base snaps.
     #[test]
     fn runtime_scrub_covers_snap_internals() {
         for runtime in [

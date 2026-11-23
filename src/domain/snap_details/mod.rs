@@ -1,5 +1,3 @@
-//! Snap removal consequences. These are informational and never deletion targets.
-
 mod api;
 mod data;
 mod inspection;
@@ -15,7 +13,6 @@ pub const CLASSIC_COVERAGE_NOTE: &str = "This classic snap can store files outsi
 pub const NO_SNAPSHOTS_NOTE: &str = "No existing recovery snapshots were reported for this app.";
 pub use crate::domain::package_details::MEASURING_NOTE;
 
-/// A manager-owned item and what normal Snap removal does to it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DetailItem {
     pub label: String,
@@ -24,7 +21,6 @@ pub struct DetailItem {
     pub effect: RemovalEffect,
 }
 
-/// Ownership consequences of normal removal. Unverified paths are informational.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RemovalEffect {
     RemovedBySnap,
@@ -32,7 +28,6 @@ pub enum RemovalEffect {
     Unverified,
 }
 
-/// Fresh local metadata plus bounded measurements of the current user's data.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SnapDetails {
     pub summary: Option<String>,

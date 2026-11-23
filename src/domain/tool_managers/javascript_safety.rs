@@ -1,4 +1,3 @@
-//! Verify global package paths and every exposed command before measurement or mutation.
 use super::{javascript, javascript_config, read, ToolInstallation, UpdateRecipe};
 use crate::domain::package::PackageSource;
 use anyhow::{bail, Context, Result};

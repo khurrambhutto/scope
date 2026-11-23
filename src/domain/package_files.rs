@@ -1,9 +1,6 @@
-//! Read-only access to the installed-file lists maintained by dpkg.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Files owned by an installed package, from dpkg's local metadata.
 pub fn list(package: &str) -> Vec<PathBuf> {
     let info_dir = Path::new("/var/lib/dpkg/info");
     candidate_names(package)

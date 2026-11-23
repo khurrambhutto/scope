@@ -1,12 +1,3 @@
-//! Linux `.desktop` entry discovery and parsing.
-//!
-//! This enriches managed packages with display names, icons, categories, and
-//! launch metadata. It also finds unmatched launchers in the user's application
-//! directory so locally installed GUI/CLI apps can be listed as unmanaged.
-//!
-//! Architecture borrowed from the local `klauncher` reference
-//! (`src-tauri/src/platform/linux/desktop_entries.rs`), adapted for Scope.
-
 mod parser;
 
 use std::collections::{HashMap, HashSet};
@@ -17,12 +8,10 @@ use std::sync::{Arc, Mutex};
 
 pub use parser::DesktopApp;
 
-/// Parse one already discovered launcher without executing its command.
 pub(crate) fn parse_launcher(path: &Path) -> Option<DesktopApp> {
     parser::parse(path.file_stem()?.to_str()?, path)
 }
 
-/// Directories whose `.desktop` files we ignore (locale, screensavers, etc.).
 const BLACKLISTED_DIRS: &[&str] = &[
     "/usr/share/locale",
     "/usr/share/app-install",
@@ -34,10 +23,6 @@ const BLACKLISTED_DIRS: &[&str] = &[
     "/usr/share/mimelnk",
 ];
 
-/// Discover all visible GUI apps from `.desktop` files under standard data dirs.
-///
-/// This is a synchronous filesystem walk; it is cheap enough that callers run
-/// it on a blocking thread via `tokio::task::spawn_blocking`.
 pub fn discover_desktop_apps() -> Vec<DesktopApp> {
     let mut seen: HashSet<String> = HashSet::new();
     let mut apps = Vec::new();
@@ -83,7 +68,6 @@ pub(crate) fn application_dirs() -> Vec<PathBuf> {
         });
     dirs.extend(data_dirs);
 
-    // Snap-installed apps expose desktop entries here.
     dirs.push(PathBuf::from("/var/lib/snapd/desktop/applications"));
 
     let mut seen = HashSet::new();
@@ -150,8 +134,6 @@ fn collect(
         }
         if let Some(app) = parser::parse(&id, &path) {
             if !app.menu_visible {
-                // Hidden / not-for-this-desktop entries are consumed so a lower
-                // precedence duplicate cannot shadow the desktop's decision.
                 continue;
             }
             out.push(app);
@@ -177,20 +159,11 @@ fn is_blacklisted(path: &Path) -> bool {
     BLACKLISTED_DIRS.iter().any(|d| s.contains(d))
 }
 
-/// Index of visible desktop apps for package enrichment and local-app discovery.
 pub struct DesktopIndex {
-    /// Indexed by normalized .desktop id (e.g. "org.gnome.Calculator").
     by_id: HashMap<String, Arc<DesktopApp>>,
-    /// Indexed by the executable basename (e.g. "firefox") parsed from `Exec=`.
     by_exec: HashMap<String, Arc<DesktopApp>>,
-    /// Lowercased display names for fuzzy fallback matching.
     by_name_lower: HashMap<String, Arc<DesktopApp>>,
-    /// Snap desktop ids are `<snap>_<app>`; keyed by the leading segment so Snap
-    /// lookups are O(1) instead of a linear scan of every entry.
     by_snap_prefix: HashMap<String, Arc<DesktopApp>>,
-    /// Steam launchers by exact `steam://rungameid/<appid>` token.  The
-    /// vector retains every duplicate launcher so they can all be suppressed
-    /// once their installed Steam app is discovered.
     by_steam_app_id: HashMap<String, Vec<Arc<DesktopApp>>>,
     by_path: HashMap<PathBuf, Arc<DesktopApp>>,
     apps: Vec<Arc<DesktopApp>>,
@@ -210,7 +183,6 @@ impl DesktopIndex {
         let mut by_path = HashMap::new();
         let mut indexed_apps = Vec::new();
         for app in apps {
-            // Share one app allocation across every lookup index.
             let app = Arc::new(app);
             if let Some(bin) = exec_binary(&app.exec) {
                 by_exec
@@ -317,7 +289,6 @@ impl DesktopIndex {
             .contains(&executable)
     }
 
-    /// Try to find a desktop app for a package given the source and id/name.
     pub fn lookup(
         &self,
         source: crate::domain::package::PackageSource,
@@ -373,7 +344,6 @@ impl DesktopIndex {
         }
     }
 
-    /// Attribute tool launchers by executable paths, never a similar display name.
     pub fn lookup_package(
         &self,
         pkg: &crate::domain::package::InstalledPackage,
@@ -422,9 +392,6 @@ impl DesktopIndex {
             .find_map(|path| self.by_path.get(path).map(Arc::as_ref))
     }
 
-    /// Visible desktop launchers in the user's applications directory that no
-    /// installed package scanner identified. These are shown as unmanaged apps,
-    /// so Scope does not offer an uninstall action for them.
     pub fn unmanaged_user_apps(
         &self,
         packages: &[crate::domain::package::InstalledPackage],
@@ -517,10 +484,6 @@ impl DesktopIndex {
             .collect()
     }
 
-    /// Last-resort APT/AppImage lookup that strips a known packaging suffix and
-    /// retries (e.g. `helium-bin` → `helium`, `google-chrome-stable` →
-    /// `google-chrome`). Only consulted after every exact key has failed, so
-    /// packages that already match by id, `Exec=`, or `Name=` are unaffected.
     fn lookup_stripped(&self, package_id: &str) -> Option<&DesktopApp> {
         let lc = package_id.to_lowercase();
         for suffix in STRIPPABLE_SUFFIXES {
@@ -546,13 +509,9 @@ impl DesktopIndex {
     }
 }
 
-/// Packaging suffixes that commonly separate an APT package name from the app
-/// it ships. Stripped only as a fallback during [`DesktopIndex::lookup`].
 const STRIPPABLE_SUFFIXES: &[&str] = &["bin", "desktop", "stable", "browser"];
 
-/// Extract the executable basename from a `.desktop` `Exec=` value.
 fn exec_binary(exec: &str) -> Option<String> {
-    // Strip leading env assignments (e.g. "env VAR=1 foo --bar").
     let mut rest = exec.trim();
     while let Some(stripped) = rest.strip_prefix("env ") {
         rest = stripped;
@@ -574,9 +533,6 @@ fn exec_binary(exec: &str) -> Option<String> {
     Some(path.file_name()?.to_string_lossy().to_string())
 }
 
-/// Extract the AppID from an exact Steam game-launch URI token in a desktop
-/// `Exec=` value.  This only parses text; it never evaluates shell syntax or
-/// executes launcher content.
 fn steam_app_id_from_exec(exec: &str) -> Option<&str> {
     let mut app_id = None;
     for token in exec.split_ascii_whitespace() {
@@ -607,9 +563,6 @@ fn steam_app_id_from_exec(exec: &str) -> Option<&str> {
     app_id
 }
 
-/// True when a visible launcher executes an exact Linux launcher declared by
-/// this canonical JetBrains Toolbox installation. Product names never take
-/// part in the ownership decision: versions and editions are not stable IDs.
 fn toolbox_executables(installation_root: &str) -> HashSet<PathBuf> {
     const MAX_PRODUCT_INFO_BYTES: u64 = 1024 * 1024;
 
@@ -803,7 +756,6 @@ mod tests {
 
     #[test]
     fn apt_strips_bin_suffix_to_find_app() {
-        // `helium-bin` ships `/usr/share/applications/helium.desktop`.
         let index = DesktopIndex::from_apps(vec![app("helium", "Helium", "helium %U")]);
         let found = index.lookup(PackageSource::Apt, "helium-bin", "helium-bin");
         assert_eq!(found.map(|a| a.id.as_str()), Some("helium"));

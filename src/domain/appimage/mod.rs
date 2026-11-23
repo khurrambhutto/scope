@@ -1,11 +1,3 @@
-//! Gear Lever-compatible AppImage integration.
-//!
-//! Scope installs, updates, and removes AppImages the way Gear Lever does: the
-//! file lives directly in `~/AppImages`, a launcher in the user's applications
-//! directory points at it through `Exec`, and its icon sits in
-//! `~/AppImages/.icons`. Either tool can therefore manage what the other
-//! integrated. AppImages anywhere else stay discovery-only.
-
 pub mod app_data;
 pub mod desktop;
 pub mod elf;
@@ -25,36 +17,24 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
-/// Verified Gear Lever-style integration captured during a scan.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AppImageInstallation {
-    /// The AppImage, a direct child of `~/AppImages`.
     pub path: PathBuf,
-    /// The launcher whose direct `Exec` names `path`; rewritten on update.
     pub launcher: PathBuf,
-    /// Every user launcher that runs `path`; all of them break on removal.
     pub launchers: Vec<PathBuf>,
-    /// Icons attributable to this AppImage inside `~/AppImages/.icons`.
     pub icons: Vec<PathBuf>,
-    /// File identity at scan time, used to reject stale plans.
     pub size: u64,
     pub modified_ns: u128,
-    /// Raw `.upd_info` text embedded in the AppImage, if any.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_info: Option<String>,
-    /// Resolved newer release, set only when a published digest differs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update: Option<updates::AppImageUpdate>,
 }
 
-/// The directories Scope integrates into. Passed explicitly so tests never
-/// touch the process-wide HOME.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Roots {
     pub home: PathBuf,
-    /// `~/AppImages`, Gear Lever's default destination.
     pub appimages: PathBuf,
-    /// The user's applications directory for launchers.
     pub applications: PathBuf,
 }
 
@@ -79,12 +59,10 @@ impl Roots {
         }
     }
 
-    /// `~/AppImages/.icons`, where Gear Lever stores extracted icons.
     pub fn icons(&self) -> PathBuf {
         self.appimages.join(".icons")
     }
 
-    /// True when `path` is lexically a visible direct child of `~/AppImages`.
     pub fn is_managed_location(&self, path: &Path) -> bool {
         path.is_absolute()
             && path.parent() == Some(self.appimages.as_path())
@@ -100,7 +78,6 @@ impl Roots {
             })
     }
 
-    /// Require a user-owned, regular, valid type 2 AppImage at a managed location.
     pub fn verify_owned_file(&self, path: &Path) -> Result<()> {
         if !self.is_managed_location(path) {
             bail!("Scope only manages AppImages kept directly in ~/AppImages");
@@ -127,7 +104,6 @@ impl Roots {
     }
 }
 
-/// File size and modification time, used as a cheap identity check.
 pub fn identity(path: &Path) -> Result<(u64, u128)> {
     let metadata = std::fs::symlink_metadata(path)
         .with_context(|| format!("{} is no longer present", path.display()))?;
@@ -142,7 +118,6 @@ pub fn identity(path: &Path) -> Result<(u64, u128)> {
     Ok((metadata.len(), modified))
 }
 
-/// Machine architecture label matching `elf::RuntimeInfo::architecture`.
 pub fn host_architecture() -> &'static str {
     match std::env::consts::ARCH {
         "x86_64" => "x86_64",
@@ -153,7 +128,6 @@ pub fn host_architecture() -> &'static str {
     }
 }
 
-/// AppImages built on FUSE 2 fail to start without `libfuse.so.2`.
 pub fn fuse2_available() -> bool {
     [
         "/usr/lib/x86_64-linux-gnu",
@@ -168,7 +142,6 @@ pub fn fuse2_available() -> bool {
     .any(|dir| Path::new(dir).join("libfuse.so.2").exists())
 }
 
-/// Ask the desktop to reread launchers. Failure only delays menu refresh.
 pub async fn refresh_launchers(roots: &Roots, on_line: &(dyn Fn(&str) + Send + Sync)) {
     if !crate::domain::system::which("update-desktop-database") {
         return;

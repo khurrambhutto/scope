@@ -1,5 +1,3 @@
-//! Read-only snapd requests through its local socket. No store access or elevation.
-
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};

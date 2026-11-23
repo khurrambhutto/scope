@@ -1,4 +1,3 @@
-//! Opt-in native-manager coverage runs in a subprocess with a private HOME and local registry.
 use super::*;
 use crate::domain::operations::{self as plans, Operation};
 use std::{

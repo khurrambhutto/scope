@@ -1,9 +1,3 @@
-//! Read-only Steam library scanner.
-//!
-//! Steam keeps installed-library manifests in text VDF files and its app type
-//! metadata in the binary `appinfo.vdf` cache. Scope only reads those files;
-//! it never invokes Steam or changes its state.
-
 use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs::{self, File};
@@ -73,8 +67,6 @@ impl Scanner for SteamScanner {
     }
 }
 
-/// Known Steam-installation paths before resolving aliases. Steam itself may
-/// make several native paths symlink to the same installation.
 fn known_roots(home: &Path, data_home: &Path) -> Vec<PathBuf> {
     let flatpak = home.join(".var/app/com.valvesoftware.Steam");
     vec![
@@ -134,9 +126,6 @@ fn scan_roots(roots: &[PathBuf]) -> ScanReport {
             package.has_update = manifest.has_update;
             package.steam_update_status = Some(manifest.steam_update_status);
 
-            // Roots and library folders retain Steam's configured order. A
-            // duplicate AppID keeps the first manifest's update state; a later
-            // copy may safely provide type metadata missing from it.
             packages
                 .entry(manifest.app_id)
                 .and_modify(|existing: &mut InstalledPackage| {
@@ -244,9 +233,6 @@ fn parse_manifest(path: &Path, file_app_id: &str, library: &Path) -> Option<Mani
     if !safe_install_dir(install_dir)
         || !library.join("steamapps/common").join(install_dir).is_dir()
     {
-        // Steam can retain manifests after uninstall. Directory evidence also
-        // retains an installed game during an interrupted pending update when
-        // Steam temporarily changes StateFlags.
         return None;
     }
     let name = vdf.get_str(&["name"])?;

@@ -1,9 +1,3 @@
-//! Bridge between the GPUI shell and the vendored domain modules.
-//!
-//! The Tauri build reaches its backend through `src-tauri/src/commands/*`; this
-//! crate replaces that thin Tauri layer with an equivalent orchestration layer
-//! over `crate::domain::{scanner, operations, safety}`.
-
 use std::future::Future;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -23,7 +17,6 @@ use crate::domain::operations::{
 use crate::domain::package::InstalledPackage;
 use crate::domain::scanner::{scan_all_with_inventory, ScanAvailability};
 
-/// One full scan of every package source, matching the Tauri `CachedScan` DTO.
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub struct Scan {
     pub packages: Vec<InstalledPackage>,
@@ -32,14 +25,6 @@ pub struct Scan {
     pub scanned_at_ms: u64,
 }
 
-/// One current-thread Tokio runtime shared by every scan/preview/apply.
-///
-/// The shared backend uses `tokio::process`, which needs a Tokio reactor.
-/// Jobs still run on dedicated OS threads so the GPUI event loop is never
-/// blocked; tokio supports calling `block_on` on a current-thread runtime
-/// concurrently from several threads (the first caller owns the IO/timer
-/// drivers, later callers hook in and steal the driver when it finishes),
-/// so a per-call runtime would only add construction cost.
 fn runtime() -> &'static tokio::runtime::Runtime {
     static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
     RUNTIME.get_or_init(|| {
@@ -50,19 +35,15 @@ fn runtime() -> &'static tokio::runtime::Runtime {
     })
 }
 
-/// Drive one future to completion on the shared runtime.
 fn block_on<F: Future>(future: F) -> F::Output {
     runtime().block_on(future)
 }
 
-/// Installed rows arrive before update checks complete. Only complete scans
-/// should be persisted, so an interrupted check never replaces the cache.
 pub struct ScanUpdate {
     pub scan: Scan,
     pub complete: bool,
 }
 
-/// Cache I/O and the scan both run away from the window's event loop.
 pub fn spawn_scan(load_cache: bool, tx: mpsc::UnboundedSender<ScanUpdate>) {
     std::thread::spawn(move || {
         if load_cache {
@@ -95,16 +76,12 @@ pub fn spawn_scan(load_cache: bool, tx: mpsc::UnboundedSender<ScanUpdate>) {
     });
 }
 
-/// Open JetBrains Toolbox through its validated desktop launcher off the UI thread.
 pub fn spawn_open_jetbrains_toolbox(tx: oneshot::Sender<Result<(), String>>) {
     std::thread::spawn(move || {
         let _ = tx.send(block_on(crate::domain::jetbrains_toolbox::open()));
     });
 }
 
-/// Measure HOME and the root filesystem on a worker thread, streaming snapshots
-/// until the final one. Sends nothing when HOME is unset. Cancelling `cancel`
-/// stops the walk without a final snapshot.
 pub fn spawn_disk_scan(cancel: Arc<AtomicBool>, tx: mpsc::UnboundedSender<ScanProgress>) {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
         return;
@@ -123,8 +100,6 @@ pub fn spawn_disk_scan(cancel: Arc<AtomicBool>, tx: mpsc::UnboundedSender<ScanPr
     });
 }
 
-/// Open a folder in the desktop file manager. Stdio is closed and the worker
-/// reaps `gio` when it exits. Launch failures are not reported.
 pub fn spawn_open_folder(path: PathBuf) {
     std::thread::spawn(move || {
         let _ = std::process::Command::new(crate::domain::system::abs("gio"))
@@ -144,18 +119,14 @@ fn now_ms() -> u64 {
         .unwrap_or(0)
 }
 
-/// Read the previous session on a background worker.
 pub fn read_cache() -> Option<Scan> {
     scan_cache::read()
 }
 
-/// Queue complete, accepted scans in UI acceptance order. Disk writes run on a
-/// single worker so an older slow write cannot overwrite a newer scan.
 pub fn cache_scan(scan: Scan) {
     scan_cache::store(scan);
 }
 
-/// Load source-aware informational details off the UI thread.
 pub fn spawn_package_details(
     pkg: InstalledPackage,
     cancel: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -177,16 +148,13 @@ pub fn spawn_package_details(
     });
 }
 
-/// Which destructive operation a dialog is previewing.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum OpKind {
     Uninstall,
     Update,
-    /// Install an opened package file; `pkg.package_id` is the file path.
     Install,
 }
 
-/// Messages streamed from a running apply task back to the UI.
 pub enum OpMsg {
     Stage(OperationStage),
     Log(String),
@@ -204,11 +172,6 @@ fn failed(message: impl Into<String>) -> OperationResult {
     }
 }
 
-/// Build (and register) an operation plan off the UI thread, then hand it back.
-///
-/// Mirrors `preview_uninstall` / `preview_update` in the Tauri command layer:
-/// protected packages return a plan without being registered, and update plans
-/// are rejected up front when no update is available.
 pub fn spawn_preview(
     plans: PlanStore,
     kind: OpKind,
@@ -248,7 +211,6 @@ fn register_preview(plans: &PlanStore, plan: &OperationPlan) {
     }
 }
 
-/// A list row standing in for an opened package file before it is installed.
 pub fn opened_package(path: &std::path::Path) -> InstalledPackage {
     let mut pkg = InstalledPackage::new(
         if is_deb(path) {
@@ -328,11 +290,6 @@ fn install_steps(
     steps
 }
 
-/// Revalidate and apply an issued plan, streaming stage/log messages.
-///
-/// Mirrors `apply_uninstall` / `apply_update`: take the plan from the store,
-/// probe the live system, re-run the safety revalidation, then execute.
-/// Selected item IDs must be a subset of the stored reviewed cleanup plan.
 pub fn spawn_apply(
     plans: PlanStore,
     plan_id: String,
@@ -397,7 +354,6 @@ pub fn spawn_apply(
             let revalidation = match plan.operation {
                 Operation::Uninstall => uninstall::revalidate(&plan, &probed),
                 Operation::Update => update::revalidate(&plan, &probed),
-                // The probe already ran `install::revalidate` on the file.
                 Operation::Install => match &plan.target {
                     OperationTarget::AppImageInstall { .. }
                     | OperationTarget::DebInstall { .. } => Ok(()),
@@ -448,7 +404,6 @@ pub fn spawn_apply(
     });
 }
 
-/// Check for a self-update off the UI thread.
 pub fn spawn_updater_check(
     tx: oneshot::Sender<Result<Option<crate::domain::updater::UpdateCheck>, String>>,
 ) {
@@ -467,8 +422,6 @@ pub fn spawn_updater_check(
     });
 }
 
-/// Download and install a self-update, streaming progress to the UI.
-/// Reuses [`OpMsg`] so the banner needs no new message pump.
 pub fn spawn_updater_install(
     check: crate::domain::updater::UpdateCheck,
     tx: mpsc::UnboundedSender<OpMsg>,
@@ -507,9 +460,6 @@ pub fn spawn_updater_install(
     });
 }
 
-/// Turn the backend's `scope-icon://localhost/<percent-encoded-path>` URL back
-/// into the on-disk path GPUI can load directly. The URL is produced by
-/// `icons::icon_url`, so decoding it is lossless.
 pub fn icon_path(pkg: &InstalledPackage) -> Option<PathBuf> {
     let url = pkg.icon.as_deref()?;
     let encoded = url

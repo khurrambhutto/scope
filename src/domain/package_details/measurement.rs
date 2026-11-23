@@ -1,5 +1,3 @@
-//! Bounded measurement of one managed directory, without following symlinks.
-
 use std::collections::HashSet;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -12,7 +10,6 @@ use walkdir::WalkDir;
 pub(super) const TOOL_TIME_LIMIT: Duration = Duration::from_secs(15);
 pub(super) const TOOL_ENTRY_LIMIT: usize = 250_000;
 
-/// Coverage of a byte measurement, or why a row has no independent size.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MeasurementStatus {
     #[default]
@@ -23,7 +20,6 @@ pub enum MeasurementStatus {
     Unattributed,
 }
 
-/// Allocated filesystem bytes, which are an estimate rather than freed space.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Measurement {
     #[serde(default)]
@@ -55,7 +51,6 @@ pub(crate) fn measure(path: &Path, cancel: &AtomicBool) -> Measurement {
     measure_with_limits(path, cancel, Duration::from_secs(2), 20_000)
 }
 
-/// Large dedicated tool trees get a bounded budget and publish intermediate totals.
 pub(super) fn measure_tool(
     path: &Path,
     cancel: &AtomicBool,
