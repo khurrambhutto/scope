@@ -155,30 +155,10 @@ impl InstalledPackage {
         scope: InstallScope,
     ) -> Self {
         let package_id = package_id.into();
-        let key = format!("{}:{}:{}", source.id(), scope.id(), package_id);
         Self {
-            key,
-            source,
-            package_id,
+            key: format!("{}:{}:{}", source.id(), scope.id(), package_id),
             install_scope: Some(scope),
-            apt_automatic: false,
-            tool_installation: None,
-            appimage_installation: None,
-            extracted_installation: None,
-            update_note: None,
-            name: String::new(),
-            display_name: None,
-            description: None,
-            version: String::new(),
-            display_version: None,
-            size_bytes: 0,
-            app_kind: AppKind::Unknown,
-            icon: None,
-            categories: None,
-            terminal: false,
-            has_update: false,
-            update_version: None,
-            steam_update_status: None,
+            ..Self::new(source, package_id)
         }
     }
 
