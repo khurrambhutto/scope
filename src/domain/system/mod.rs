@@ -175,6 +175,14 @@ pub async fn capture_stdout(
     }
 }
 
+pub fn decode_mount_point(field: &str) -> String {
+    field
+        .replace("\\040", " ")
+        .replace("\\011", "\t")
+        .replace("\\012", "\n")
+        .replace("\\134", "\\")
+}
+
 pub fn which(program: &str) -> bool {
     resolve(program).is_some()
 }

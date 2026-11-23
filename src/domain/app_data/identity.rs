@@ -130,11 +130,7 @@ fn check_mounts(path: &Path, processes: &Path) -> Result<()> {
             .split_whitespace()
             .nth(4)
             .context("Mount inventory is malformed")?;
-        let decoded = encoded
-            .replace("\\040", " ")
-            .replace("\\011", "\t")
-            .replace("\\012", "\n")
-            .replace("\\134", "\\");
+        let decoded = crate::domain::system::decode_mount_point(encoded);
         let mount = Path::new(&decoded);
         if !mount.is_absolute() {
             bail!("Mount inventory is malformed");
