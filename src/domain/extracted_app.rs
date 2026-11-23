@@ -30,11 +30,9 @@ impl Roots {
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
             .context("HOME is missing or relative")?;
-        let applications = std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .unwrap_or_else(|| home.join(".local/share"))
-            .join("applications");
+        let applications =
+            crate::domain::system::xdg_base_dir(&home, "XDG_DATA_HOME", ".local/share")
+                .join("applications");
         let others = std::env::var_os("XDG_DATA_DIRS")
             .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
         let mut other_applications = Vec::new();

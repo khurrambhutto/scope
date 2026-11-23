@@ -44,10 +44,9 @@ impl Roots {
             .map(PathBuf::from)
             .filter(|home| home.is_absolute())
             .context("HOME is not set")?;
-        let applications = match std::env::var_os("XDG_DATA_HOME").map(PathBuf::from) {
-            Some(data) if data.is_absolute() => data.join("applications"),
-            _ => home.join(".local/share/applications"),
-        };
+        let applications =
+            crate::domain::system::xdg_base_dir(&home, "XDG_DATA_HOME", ".local/share")
+                .join("applications");
         Ok(Self::new(home, applications))
     }
 

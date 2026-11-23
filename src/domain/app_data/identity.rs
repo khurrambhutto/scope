@@ -21,12 +21,8 @@ impl Roots {
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
             .context("HOME is unavailable")?;
-        let root = |name: &str, fallback: &str| {
-            std::env::var_os(name)
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-                .unwrap_or_else(|| home.join(fallback))
-        };
+        let root =
+            |name: &str, fallback: &str| crate::domain::system::xdg_base_dir(&home, name, fallback);
         Ok(Self {
             config: root("XDG_CONFIG_HOME", ".config"),
             data: root("XDG_DATA_HOME", ".local/share"),

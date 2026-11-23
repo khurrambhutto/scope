@@ -175,6 +175,13 @@ pub async fn capture_stdout(
     }
 }
 
+pub fn xdg_base_dir(home: &std::path::Path, variable: &str, fallback: &str) -> std::path::PathBuf {
+    std::env::var_os(variable)
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(fallback))
+}
+
 pub fn decode_mount_point(field: &str) -> String {
     field
         .replace("\\040", " ")

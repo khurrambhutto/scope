@@ -77,10 +77,7 @@ pub struct Bases {
 impl Bases {
     pub fn current(roots: &Roots) -> Self {
         let xdg = |var: &str, fallback: &str| {
-            std::env::var_os(var)
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute())
-                .unwrap_or_else(|| roots.home.join(fallback))
+            crate::domain::system::xdg_base_dir(&roots.home, var, fallback)
         };
         Self {
             config: xdg("XDG_CONFIG_HOME", ".config"),
