@@ -1,3 +1,4 @@
+mod package_lock;
 pub mod trash;
 
 #[cfg(test)]
@@ -450,6 +451,8 @@ pub async fn run_prepared(
             let exit_code = out.code();
             let message = if success {
                 "Operation completed successfully.".to_string()
+            } else if let Some(message) = package_lock::lock_message(&stderr_log) {
+                message
             } else {
                 let first_err = stderr_log
                     .lines()
