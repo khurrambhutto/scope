@@ -42,7 +42,7 @@ cp "$icon_file" "$appdir/.DirIcon"
 
 (
   cd "$work_dir"
-  LDAI_OUTPUT="$output" APPIMAGE_EXTRACT_AND_RUN=1 "$linuxdeploy_appimage" \
+  VERSION="$version" LDAI_OUTPUT="$output" APPIMAGE_EXTRACT_AND_RUN=1 "$linuxdeploy_appimage" \
     --appdir "$appdir" \
     --executable "$binary" \
     --desktop-file "$desktop_file" \

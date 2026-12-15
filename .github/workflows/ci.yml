@@ -67,7 +67,8 @@ jobs:
 
       - name: Validate AppImage contents
         run: |
-          APPIMAGE="Scope-$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "scope-gpui") | .version')-x86_64.AppImage"
+          VERSION="$(cargo metadata --no-deps --format-version 1 | jq -r '.packages[] | select(.name == "scope-gpui") | .version')"
+          APPIMAGE="Scope-${VERSION}-x86_64.AppImage"
           mkdir -p "$RUNNER_TEMP/appimage-check"
           (
             cd "$RUNNER_TEMP/appimage-check"
@@ -77,5 +78,6 @@ jobs:
           test -x "$APPDIR/AppRun"
           test -f "$APPDIR/.DirIcon"
           test -f "$APPDIR/scope.desktop"
+          grep -Fx "X-AppImage-Version=$VERSION" "$APPDIR/scope.desktop"
           test -x "$APPDIR/usr/bin/scope-gpui"
           file "$APPDIR/.DirIcon" | grep -F 'PNG image data, 256 x 256'
