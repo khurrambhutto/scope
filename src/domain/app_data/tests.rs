@@ -731,3 +731,26 @@ fn reviewed_place_is_not_claimed_by_an_unrelated_launcher_with_its_folder_name()
     let found = f.roots.config.join("extensions");
     assert!(claims.shared_reason(&f.pkg, &found).is_some());
 }
+
+#[test]
+fn different_apt_architectures_share_profiles_but_have_distinct_claims() {
+    let packages = claims::parse_native(
+        PackageSource::Apt,
+        "firefox:amd64\tinstalled\nfirefox:i386\tinstalled\n",
+        "",
+    )
+    .unwrap();
+    let target = &packages[0];
+    assert_ne!(target.key, packages[1].key);
+    assert!(super::catalog::known(target).is_some());
+    let mut claims = complete();
+    claims.packages.push(target.clone());
+    assert!(claims
+        .shared_reason(target, std::path::Path::new(""))
+        .is_none());
+    claims.packages.push(packages[1].clone());
+    assert!(claims
+        .shared_reason(target, std::path::Path::new(""))
+        .unwrap()
+        .contains("firefox:i386"));
+}

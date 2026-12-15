@@ -6,7 +6,7 @@ use std::time::Instant;
 use gpui_kit::prelude::*;
 use gpui_kit::{canvas, div, px, AnyElement, ListState, Pixels};
 
-use crate::domain::package::InstalledPackage;
+use super::package_list_model::PackageListModel;
 
 #[derive(Clone, Copy)]
 struct Panel {
@@ -83,17 +83,12 @@ impl DetailTransition {
             .into_any_element()
     }
 
-    pub(super) fn layer(&self, list: ListState, entries: &[InstalledPackage]) -> AnyElement {
+    pub(super) fn layer(&self, list: ListState, entries: &PackageListModel) -> AnyElement {
         let panels = self.panels.clone();
         let indices: HashMap<_, _> = panels
             .borrow()
             .keys()
-            .filter_map(|key| {
-                entries
-                    .iter()
-                    .position(|entry| &entry.key == key)
-                    .map(|index| (key.clone(), index))
-            })
+            .filter_map(|key| entries.position(key).map(|index| (key.clone(), index)))
             .collect();
         canvas(
             move |_bounds, window, cx| {

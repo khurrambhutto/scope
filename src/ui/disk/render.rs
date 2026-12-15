@@ -345,7 +345,7 @@ fn breadcrumbs(tree: &DiskTree, focus: NodeId, entity: &WeakEntity<ScopeApp>) ->
         .text_size(px(13.))
         .text_color(theme::text_faint());
     for (index, &id) in chain.iter().enumerate() {
-        let name = tree.node(id).name.clone();
+        let name = SharedString::from(tree.node(id).name.clone());
         if index == last {
             row = row.child(
                 div()

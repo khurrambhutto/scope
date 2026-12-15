@@ -5,7 +5,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::classify::{classify_dir, DiskCategory, XdgDirs};
 use super::mounts::{device_is_rotational, mount_for, read_mounts, MountEntry, MountTable};
@@ -30,6 +30,7 @@ pub struct ScanOptions {
 #[derive(Clone, Debug)]
 pub struct ScanProgress {
     pub tree: Arc<DiskTree>,
+    pub totals: Vec<(DiskCategory, u64)>,
     pub usage: FsUsage,
     pub complete: bool,
     pub unreadable_dirs: u64,
@@ -101,7 +102,7 @@ fn statvfs_usage(path: &Path) -> Option<FsUsage> {
 struct Class {
     category: DiskCategory,
     rebuildable: bool,
-    owner: Option<String>,
+    owner: Option<Arc<str>>,
     read_only: bool,
 }
 
@@ -157,22 +158,37 @@ fn run(
             }
             drop(done_tx);
         });
-        while let Err(mpsc::RecvTimeoutError::Timeout) =
-            done_rx.recv_timeout(options.snapshot_interval)
-        {
+        let mut interval = options.snapshot_interval;
+        while let Err(mpsc::RecvTimeoutError::Timeout) = done_rx.recv_timeout(interval) {
             if cancel.load(Ordering::Relaxed) {
                 break;
             }
-            let tree = ctx.snapshot(options.snapshot_depth);
-            on_progress(ctx.progress(tree, false));
+            let started = Instant::now();
+            let snapshot = ctx.snapshot(options.snapshot_depth);
+            if ctx.is_cancelled() {
+                break;
+            }
+            let progress = ctx.progress(snapshot, false);
+            interval = snapshot_interval(options.snapshot_interval, started.elapsed());
+            if !ctx.is_cancelled() {
+                on_progress(progress);
+            }
         }
     });
 
     if cancel.load(Ordering::Relaxed) {
         return;
     }
-    let tree = ctx.finish();
-    on_progress(ctx.progress(tree, true));
+    let progress = ctx.progress(ctx.finish(), true);
+    if !ctx.is_cancelled() {
+        on_progress(progress);
+    }
+}
+
+fn snapshot_interval(minimum: Duration, cost: Duration) -> Duration {
+    // Allow roughly four times the snapshot cost for walking, with at most
+    // one second between progress reports on a slow machine.
+    minimum.max(cost.saturating_mul(4).min(Duration::from_secs(1)))
 }
 
 fn thread_count(options: &ScanOptions) -> usize {
@@ -268,14 +284,14 @@ fn resolve(
     Class {
         category,
         rebuildable,
-        owner: owner.or_else(|| parent.owner.clone()),
+        owner: owner.map(Arc::from).or_else(|| parent.owner.clone()),
         read_only: parent.read_only,
     }
 }
 
 #[derive(Default)]
 struct Collected {
-    subdirs: Vec<(String, PathBuf)>,
+    subdirs: Vec<(Arc<str>, PathBuf)>,
     local: Local,
     has_tag: bool,
 }
@@ -297,7 +313,7 @@ impl Collected {
                 return;
             };
             if ctx.seen.insert(meta.dev(), meta.ino()) {
-                self.subdirs.push((name.into_owned(), path));
+                self.subdirs.push((Arc::from(name.as_ref()), path));
             }
             return;
         }
@@ -317,7 +333,7 @@ impl Collected {
 
 #[derive(Default)]
 struct Local {
-    large: BinaryHeap<Reverse<(u64, String)>>,
+    large: BinaryHeap<Reverse<(u64, Arc<str>)>>,
     other_bytes: u64,
     other_count: u64,
     total: u64,
@@ -330,7 +346,7 @@ impl Local {
             self.fold(size);
             return;
         }
-        self.large.push(Reverse((size, name.to_string())));
+        self.large.push(Reverse((size, name.into())));
         if self.large.len() > tuning.max_large_files {
             if let Some(Reverse((smallest, _))) = self.large.pop() {
                 self.fold(smallest);
@@ -343,8 +359,8 @@ impl Local {
         self.other_count += 1;
     }
 
-    fn take_large(&mut self) -> Vec<(u64, String)> {
-        let mut files: Vec<(u64, String)> = std::mem::take(&mut self.large)
+    fn take_large(&mut self) -> Vec<(u64, Arc<str>)> {
+        let mut files: Vec<_> = std::mem::take(&mut self.large)
             .into_iter()
             .map(|Reverse(file)| file)
             .collect();
@@ -380,27 +396,32 @@ impl Ctx<'_> {
     }
 
     fn attach(&self, id: NodeId, own: &Class, collected: &mut Collected) -> Vec<NodeId> {
+        // Build labels and sort large files before taking the shared arena lock.
+        let large = collected.local.take_large();
+        let count = collected.local.other_count;
+        let other = (count > 0).then(|| {
+            new_node(
+                other_label(count).into(),
+                id,
+                NodeKind::OtherFiles { count },
+                collected.local.other_bytes,
+                own,
+            )
+        });
         let mut arena = lock(&self.arena);
         set_class(arena.node_mut(id), own);
         let child_ids: Vec<NodeId> = collected
             .subdirs
             .iter()
-            .map(|(name, _)| arena.push(new_node(name, id, NodeKind::Directory, 0, own)))
+            .map(|(name, _)| arena.push(new_node(name.clone(), id, NodeKind::Directory, 0, own)))
             .collect();
-        let mut children = child_ids.clone();
-        for (size, name) in collected.local.take_large() {
-            children.push(arena.push(new_node(&name, id, NodeKind::File, size, own)));
+        let mut children =
+            Vec::with_capacity(child_ids.len() + large.len() + usize::from(other.is_some()));
+        children.extend_from_slice(&child_ids);
+        for (size, name) in large {
+            children.push(arena.push(new_node(name, id, NodeKind::File, size, own)));
         }
-        let count = collected.local.other_count;
-        if count > 0 {
-            let kind = NodeKind::OtherFiles { count };
-            let other = new_node(
-                &other_label(count),
-                id,
-                kind,
-                collected.local.other_bytes,
-                own,
-            );
+        if let Some(other) = other {
             children.push(arena.push(other));
         }
         arena.node_mut(id).children = children;
@@ -417,7 +438,8 @@ impl Ctx<'_> {
     }
 
     fn snapshot(&self, depth: usize) -> DiskTree {
-        lock(&self.arena).pruned(depth, &self.home)
+        let snapshot = lock(&self.arena).pruned(depth);
+        snapshot.finish(&self.home)
     }
 
     fn finish(&self) -> DiskTree {
@@ -427,6 +449,7 @@ impl Ctx<'_> {
 
     fn progress(&self, tree: DiskTree, complete: bool) -> ScanProgress {
         ScanProgress {
+            totals: tree.category_totals(),
             tree: Arc::new(tree),
             usage: self.usage,
             complete,
@@ -442,7 +465,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 fn root_node(name: &str, category: DiskCategory, read_only: bool) -> DiskNode {
     DiskNode {
-        name: name.to_string(),
+        name: name.into(),
         parent: Some(0),
         children: Vec::new(),
         bytes: 0,
@@ -461,9 +484,9 @@ fn set_class(node: &mut DiskNode, class: &Class) {
     node.read_only = class.read_only;
 }
 
-fn new_node(name: &str, parent: NodeId, kind: NodeKind, bytes: u64, class: &Class) -> DiskNode {
+fn new_node(name: Arc<str>, parent: NodeId, kind: NodeKind, bytes: u64, class: &Class) -> DiskNode {
     DiskNode {
-        name: name.to_string(),
+        name,
         parent: Some(parent),
         children: Vec::new(),
         bytes,
@@ -531,6 +554,7 @@ mod tests {
         let mut all = run_scan(home, tuning, Duration::from_secs(3600));
         let last = all.pop().expect("final snapshot");
         assert!(last.complete);
+        assert_eq!(last.totals, last.tree.category_totals());
         last.tree
     }
 
@@ -572,7 +596,7 @@ mod tests {
 
     fn find(tree: &DiskTree, name: &str) -> NodeId {
         (0..tree.nodes.len() as NodeId)
-            .find(|&id| tree.node(id).name == name)
+            .find(|&id| tree.node(id).name.as_ref() == name)
             .expect("node present")
     }
 
@@ -601,8 +625,8 @@ mod tests {
 
         let tree = final_tree(home, tuning);
         let home_id = tree.home.expect("home node");
-        assert_eq!(tree.node(0).name, "Disk");
-        assert_eq!(tree.node(home_id).name, "Home");
+        assert_eq!(tree.node(0).name.as_ref(), "Disk");
+        assert_eq!(tree.node(home_id).name.as_ref(), "Home");
         assert_eq!(tree.node(home_id).bytes, expected_bytes(home));
         assert_eq!(tree.node(0).bytes, tree.node(home_id).bytes);
         assert_directory_totals(&tree);
@@ -640,7 +664,7 @@ mod tests {
         assert!(tree
             .nodes
             .iter()
-            .all(|n| !(n.name == "link" && n.kind == NodeKind::Directory)));
+            .all(|n| !(n.name.as_ref() == "link" && n.kind == NodeKind::Directory)));
     }
 
     #[test]
@@ -661,11 +685,11 @@ mod tests {
         assert_eq!(many.children.len(), 1);
         let other = tree.node(many.children[0]);
         assert_eq!(other.kind, NodeKind::OtherFiles { count: 5 });
-        assert_eq!(other.name, "5 other files");
+        assert_eq!(other.name.as_ref(), "5 other files");
         assert_eq!(other.bytes, expected);
 
         let single = tree.node(tree.node(find(&tree, "single")).children[0]);
-        assert_eq!(single.name, "1 other file");
+        assert_eq!(single.name.as_ref(), "1 other file");
         assert_eq!(single.kind, NodeKind::OtherFiles { count: 1 });
         assert!(tree.node(find(&tree, "empty")).children.is_empty());
     }
@@ -699,7 +723,7 @@ mod tests {
             .iter()
             .map(|&c| tree.node(c))
             .filter(|n| n.kind == NodeKind::File)
-            .map(|n| n.name.as_str())
+            .map(|n| n.name.as_ref())
             .collect();
         assert_eq!(files, vec!["a300.bin", "b250.bin"]);
         assert_eq!(big.children.len(), 3);
@@ -766,6 +790,23 @@ mod tests {
     }
 
     #[test]
+    fn costly_snapshots_back_off_without_delaying_small_scans() {
+        let minimum = Duration::from_millis(150);
+        assert_eq!(
+            snapshot_interval(minimum, Duration::from_millis(5)),
+            minimum
+        );
+        assert_eq!(
+            snapshot_interval(minimum, Duration::from_millis(80)),
+            Duration::from_millis(320)
+        );
+        assert_eq!(
+            snapshot_interval(minimum, Duration::MAX),
+            Duration::from_secs(1)
+        );
+    }
+
+    #[test]
     fn exactly_one_final_snapshot_and_partials_are_pruned() {
         let dir = tempfile::tempdir().expect("tempdir");
         let home = dir.path();
@@ -784,6 +825,7 @@ mod tests {
 
         let (last, partial) = seen.split_last().expect("final snapshot");
         assert!(last.complete);
+        assert_eq!(last.totals, last.tree.category_totals());
         assert!(partial.iter().all(|p| !p.complete));
         assert_eq!(seen.iter().filter(|p| p.complete).count(), 1);
         for progress in partial {

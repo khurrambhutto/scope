@@ -72,6 +72,7 @@ impl SourceFilter {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum OpenSelect {
     Source,
+    ScanNotices,
 }
 
 impl ScopeApp {
@@ -134,7 +135,7 @@ impl ScopeApp {
     }
 
     fn search_box(&self, _cx: &mut Context<Self>) -> impl IntoElement {
-        let shown = self.packages.entries.len();
+        let shown = self.packages.len();
         let count = format!("{shown} result{}", if shown == 1 { "" } else { "s" });
         InputGroup::new("scope-search")
             .focus_ring(false)
@@ -250,6 +251,7 @@ impl ScopeApp {
             .child(div().flex_1())
             .child(show_all_button)
             .child(source_select)
+            .children(self.scan_notice_control(&entity))
             .child(rescan)
     }
 }

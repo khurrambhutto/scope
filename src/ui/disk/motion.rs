@@ -166,7 +166,6 @@ mod tests {
     fn seg(key: u64, a0: f32, a1: f32) -> Segment {
         Segment {
             key,
-            node: key as usize,
             depth: 0,
             sibling_index: 0,
             arc: Arc {

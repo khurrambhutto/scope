@@ -5,13 +5,17 @@ use anyhow::{bail, Context, Result};
 
 use crate::domain::desktop_entries::DesktopApp;
 use crate::domain::package::{AppKind, InstalledPackage, PackageSource};
-use crate::domain::system::{capture_output_env, capture_stdout, SCAN_TIMEOUT};
+use crate::domain::system::{capture_output_env, capture_stdout_env, SCAN_TIMEOUT};
 
 use super::ScanReport;
 
 const SEP: char = '\x1f';
 
-pub(super) async fn extend(report: &mut ScanReport, apps: &[&DesktopApp]) -> Result<()> {
+pub(super) async fn extend(
+    report: &mut ScanReport,
+    apps: &[&DesktopApp],
+    native: &str,
+) -> Result<()> {
     let mut owners = HashMap::new();
     for batch in apps.chunks(128) {
         let mut args = vec!["-S", "--"];
@@ -31,21 +35,17 @@ pub(super) async fn extend(report: &mut ScanReport, apps: &[&DesktopApp]) -> Res
             owners.entry(package).or_insert_with(Vec::new).extend(paths);
         }
     }
-    let existing: HashSet<_> = report
-        .packages
-        .iter()
-        .map(|pkg| package_base(&pkg.package_id))
-        .collect();
+    let existing: HashSet<_> = report.packages.iter().map(|pkg| &pkg.package_id).collect();
     let mut candidates: Vec<_> = owners
         .keys()
-        .filter(|id| !existing.contains(package_base(id)))
+        .filter(|id| !existing.contains(id))
         .cloned()
         .collect();
     candidates.sort();
     if candidates.is_empty() {
         return Ok(());
     }
-    let automatic = capture_stdout("apt-mark", &["showauto"], SCAN_TIMEOUT)
+    let automatic = capture_stdout_env("apt-mark", &["showauto"], &[("LC_ALL", "C")], SCAN_TIMEOUT)
         .await
         .context("read automatically installed packages")?;
     let automatic: HashSet<_> = automatic.lines().map(str::trim).collect();
@@ -60,9 +60,13 @@ pub(super) async fn extend(report: &mut ScanReport, apps: &[&DesktopApp]) -> Res
         if !output.success {
             bail!("Desktop package metadata failed: {}", output.stderr.trim());
         }
-        report
-            .packages
-            .extend(parse_packages(&output.stdout, &owners, apps, &automatic));
+        report.packages.extend(parse_packages(
+            &output.stdout,
+            &owners,
+            apps,
+            &automatic,
+            native,
+        ));
     }
     Ok(())
 }
@@ -90,10 +94,6 @@ fn parse_owners(output: &str, expected: &HashSet<PathBuf>) -> HashMap<String, Ve
     owners
 }
 
-fn package_base(id: &str) -> &str {
-    id.split_once(':').map_or(id, |(name, _)| name)
-}
-
 fn valid_package(name: &str) -> bool {
     name.as_bytes()
         .first()
@@ -108,6 +108,7 @@ fn parse_packages(
     owners: &HashMap<String, Vec<PathBuf>>,
     apps: &[&DesktopApp],
     automatic: &HashSet<&str>,
+    native: &str,
 ) -> Vec<InstalledPackage> {
     let mut packages = Vec::new();
     let mut seen = HashSet::new();
@@ -131,8 +132,7 @@ fn parse_packages(
         pkg.description = app.comment.clone().or_else(|| Some((*summary).into()));
         pkg.version = (*version).into();
         pkg.size_bytes = size.parse::<u64>().unwrap_or(0).saturating_mul(1024);
-        pkg.apt_automatic =
-            automatic.contains(id) || automatic.contains(id.split(':').next().unwrap_or(id));
+        pkg.apt_automatic = super::apt::marked(automatic, id, native);
         pkg.app_kind = if app.terminal {
             AppKind::Cli
         } else {
@@ -150,7 +150,9 @@ mod tests {
 
     #[test]
     fn native_manual_packages_and_qualified_owners_share_an_identity() {
-        assert_eq!(package_base("demo:amd64"), package_base("demo"));
+        let names = HashSet::from(["demo"]);
+        assert!(super::super::apt::marked(&names, "demo:amd64", "amd64"));
+        assert!(!super::super::apt::marked(&names, "demo:i386", "amd64"));
     }
 
     #[test]
@@ -183,6 +185,7 @@ mod tests {
             &owners,
             &[&app],
             &HashSet::from(["demo"]),
+            "amd64",
         );
         assert_eq!(packages.len(), 1);
         assert!(packages[0].apt_automatic);

@@ -1,5 +1,6 @@
 pub mod app_data;
 pub mod appimage;
+pub mod apt;
 pub mod desktop_entries;
 pub mod disk_usage;
 pub mod extracted_app;

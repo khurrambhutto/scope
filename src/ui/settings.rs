@@ -104,7 +104,7 @@ impl ScopeApp {
                 UpdaterStatus::Available(_) => "Download update",
                 UpdaterStatus::Installing { .. } => "Installing…",
                 UpdaterStatus::Ready { .. } => "Restart Scope",
-                UpdaterStatus::Error { .. } if self.settings_checked => "Check failed · Retry",
+                UpdaterStatus::CheckFailed { .. } => "Check failed · Retry",
                 _ => "Check for updates",
             };
             let update = button(
@@ -123,6 +123,13 @@ impl ScopeApp {
                         this.check_updater(cx);
                     }
                 }),
+            )
+            .when_some(
+                match &self.updater.status {
+                    UpdaterStatus::CheckFailed { message } => Some(message.clone()),
+                    _ => None,
+                },
+                |button, message| button.tooltip(message),
             )
             .disabled_look(busy || matches!(self.updater.status, UpdaterStatus::Ready { .. }))
             .into_any_element();

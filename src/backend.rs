@@ -39,40 +39,34 @@ fn block_on<F: Future>(future: F) -> F::Output {
     runtime().block_on(future)
 }
 
-pub struct ScanUpdate {
-    pub scan: Scan,
-    pub complete: bool,
+pub enum ScanUpdate {
+    Inventory(Arc<Scan>),
+    Complete(Arc<Scan>),
+    Failed(String),
 }
 
 pub fn spawn_scan(load_cache: bool, tx: mpsc::UnboundedSender<ScanUpdate>) {
     std::thread::spawn(move || {
         if load_cache {
             if let Some(scan) = read_cache() {
-                let _ = tx.unbounded_send(ScanUpdate {
-                    scan,
-                    complete: false,
-                });
+                let _ = tx.unbounded_send(ScanUpdate::Inventory(Arc::new(scan)));
             }
         }
-        let (packages, availability) =
-            block_on(scan_all_with_inventory(|(packages, availability)| {
-                let _ = tx.unbounded_send(ScanUpdate {
-                    scan: Scan {
-                        packages,
-                        availability,
-                        scanned_at_ms: now_ms(),
-                    },
-                    complete: false,
-                });
-            }));
-        let _ = tx.unbounded_send(ScanUpdate {
-            scan: Scan {
+        let snapshot = |(packages, availability)| {
+            Arc::new(Scan {
                 packages,
                 availability,
                 scanned_at_ms: now_ms(),
-            },
-            complete: true,
-        });
+            })
+        };
+        let result = block_on(scan_all_with_inventory(|inventory| {
+            let _ = tx.unbounded_send(ScanUpdate::Inventory(snapshot(inventory)));
+        }));
+        let update = match result {
+            Ok(checked) => ScanUpdate::Complete(snapshot(checked)),
+            Err(error) => ScanUpdate::Failed(format!("Scan failed: {error}")),
+        };
+        let _ = tx.unbounded_send(update);
     });
 }
 
@@ -82,7 +76,10 @@ pub fn spawn_open_jetbrains_toolbox(tx: oneshot::Sender<Result<(), String>>) {
     });
 }
 
-pub fn spawn_disk_scan(cancel: Arc<AtomicBool>, tx: mpsc::UnboundedSender<ScanProgress>) {
+pub fn spawn_disk_scan(
+    cancel: Arc<AtomicBool>,
+    tx: tokio::sync::watch::Sender<Option<ScanProgress>>,
+) {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
         return;
     };
@@ -94,8 +91,10 @@ pub fn spawn_disk_scan(cancel: Arc<AtomicBool>, tx: mpsc::UnboundedSender<ScanPr
             snapshot_interval: Duration::from_millis(150),
             threads: None,
         };
-        disk_usage::scan(&options, &cancel, move |progress| {
-            let _ = tx.unbounded_send(progress);
+        disk_usage::scan(&options, &cancel, |progress| {
+            if tx.send(Some(progress)).is_err() {
+                cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
         });
     });
 }
@@ -116,7 +115,7 @@ pub fn read_cache() -> Option<Scan> {
     scan_cache::read()
 }
 
-pub fn cache_scan(scan: Scan) {
+pub fn cache_scan(scan: Arc<Scan>) {
     scan_cache::store(scan);
 }
 

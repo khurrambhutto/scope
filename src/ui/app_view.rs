@@ -11,7 +11,7 @@ use gpui_kit::{
     Subscription, WeakEntity, Window,
 };
 
-use crate::backend::{self, OpKind, OpMsg};
+use crate::backend::{self, OpKind, OpMsg, ScanUpdate};
 use crate::domain::operations::{OperationPlan, OperationStage, PlanStore};
 use crate::domain::package::InstalledPackage;
 use crate::theme::{self, text, text_faint};
@@ -52,16 +52,13 @@ pub(super) fn act(
     }
 }
 
-type FilterInputs = (String, SourceFilter, ViewMode, bool, u64);
-
 pub struct ScopeApp {
     pub(super) search_input: Entity<InputState>,
     _search_change: Subscription,
-    pub(super) scan: Option<backend::Scan>,
     pub(super) loading: bool,
     pub(super) refreshing: bool,
     pub(super) error: Option<String>,
-    scan_notices: ScanNotices,
+    pub(super) scan_notices: ScanNotices,
     pub(super) source_filter: SourceFilter,
     pub(super) view_mode: ViewMode,
     pub(super) show_all: bool,
@@ -81,10 +78,6 @@ pub struct ScopeApp {
     pub(super) list_state: ListState,
     smooth_scroll: SmoothScroll,
     pub(super) packages: PackageListModel,
-    filter_inputs: Option<FilterInputs>,
-    search_blobs: Vec<String>,
-    blob_gen: u64,
-    scan_gen: u64,
     pub(super) disk: DiskState,
 }
 
@@ -102,7 +95,6 @@ impl ScopeApp {
         let mut app = Self {
             search_input,
             _search_change: search_change,
-            scan: None,
             loading: true,
             refreshing: false,
             error: None,
@@ -126,10 +118,6 @@ impl ScopeApp {
             smooth_scroll: SmoothScroll::new(list_state.clone()),
             list_state,
             packages: PackageListModel::default(),
-            filter_inputs: None,
-            search_blobs: Vec::new(),
-            blob_gen: u64::MAX,
-            scan_gen: 0,
             disk: DiskState::default(),
         };
         app.start_scan(cx);
@@ -146,44 +134,64 @@ impl ScopeApp {
         let request = self.packages.begin_scan();
         self.refreshing = true;
         self.error = None;
+        self.open_select = None;
         self.scan_notices.reset();
         let (tx, mut rx) = mpsc::unbounded();
-        backend::spawn_scan(self.scan.is_none(), tx);
-        cx.spawn(async move |this, cx| {
-            while let Some(update) = rx.next().await {
-                let accepted = this
-                    .update(cx, |this, cx| {
-                        if !this.packages.accepts_scan(request) {
-                            return false;
-                        }
-                        if update.complete {
-                            backend::cache_scan(update.scan.clone());
-                        }
-                        this.scan = Some(update.scan);
-                        this.scan_gen += 1;
-                        if !update.complete {
-                            this.package_details.clear();
-                            this.load_package_details(cx);
-                        }
-                        this.loading = false;
-                        this.refreshing = !update.complete;
-                        cx.notify();
-                        true
-                    })
-                    .unwrap_or(false);
-                if !accepted {
-                    return;
-                }
-            }
-            let _ = this.update(cx, |this, cx| {
-                if this.packages.accepts_scan(request) {
-                    this.loading = false;
-                    this.refreshing = false;
-                    cx.notify();
-                }
+        backend::spawn_scan(self.packages.scan().is_none(), tx);
+        cx.spawn(async move |this, cx| loop {
+            let update = rx.next().await.unwrap_or_else(|| {
+                ScanUpdate::Failed("The scan stopped unexpectedly. Please rescan.".into())
             });
+            let keep_listening = this
+                .update(cx, |this, cx| {
+                    if !this.packages.accepts_scan(request) {
+                        return false;
+                    }
+                    this.loading = false;
+                    this.refreshing = matches!(update, ScanUpdate::Inventory(_));
+                    this.apply_scan_update(update, cx);
+                    cx.notify();
+                    this.refreshing
+                })
+                .unwrap_or(false);
+            if !keep_listening {
+                return;
+            }
         })
         .detach();
+    }
+
+    fn apply_scan_update(&mut self, update: ScanUpdate, cx: &mut Context<Self>) {
+        let (scan, complete) = match update {
+            ScanUpdate::Failed(message) => {
+                self.error = Some(message);
+                return;
+            }
+            ScanUpdate::Inventory(scan) => (scan, false),
+            ScanUpdate::Complete(scan) => (scan, true),
+        };
+        let retain_previous = scan.availability.incomplete_inventory
+            && scan.packages.is_empty()
+            && self
+                .packages
+                .scan()
+                .is_some_and(|old| !old.packages.is_empty());
+        self.scan_notices
+            .publish(&scan.availability, retain_previous);
+        self.close_empty_notices();
+        if retain_previous {
+            return;
+        }
+        if complete {
+            backend::cache_scan(scan.clone());
+        }
+        if self.packages.replace(scan, complete) {
+            self.reset_rows();
+        }
+        if !complete {
+            self.package_details.clear();
+            self.load_package_details(cx);
+        }
     }
 
     pub(super) fn set_view_mode(&mut self, mode: ViewMode, cx: &mut Context<Self>) {
@@ -204,12 +212,7 @@ impl ScopeApp {
         };
 
         for changed in [previous.as_deref(), next.as_deref()].into_iter().flatten() {
-            if let Some(index) = self
-                .packages
-                .entries
-                .iter()
-                .position(|pkg| pkg.key == changed)
-            {
+            if let Some(index) = self.packages.position(changed) {
                 self.list_state.splice(index..index + 1, 1);
             }
         }
@@ -222,42 +225,19 @@ impl ScopeApp {
 
     fn sync_entries(&mut self, cx: &App) {
         let query = self.search_input.read(cx).value().trim().to_lowercase();
-        let unchanged = self
-            .filter_inputs
-            .as_ref()
-            .is_some_and(|(q, s, v, all, g)| {
-                *q == query
-                    && *s == self.source_filter
-                    && *v == self.view_mode
-                    && *all == self.show_all
-                    && *g == self.scan_gen
-            });
-        if unchanged {
-            return;
+        if self
+            .packages
+            .filter(query, self.source_filter, self.view_mode, self.show_all)
+        {
+            self.reset_rows();
         }
-        self.filter_inputs = Some((
-            query.clone(),
-            self.source_filter,
-            self.view_mode,
-            self.show_all,
-            self.scan_gen,
-        ));
+    }
 
-        if self.blob_gen != self.scan_gen {
-            self.search_blobs = match &self.scan {
-                Some(scan) => scan.packages.iter().map(theme::search_text).collect(),
-                None => Vec::new(),
-            };
-            self.blob_gen = self.scan_gen;
-        }
-
-        let filtered = self.filtered(&query);
-        if self.packages.replace(filtered) {
-            self.detail_transition.clear();
-            self.detail_transition
-                .select(None, self.selected_key.as_deref());
-            self.list_state.reset(self.packages.entries.len());
-        }
+    fn reset_rows(&mut self) {
+        self.detail_transition.clear();
+        self.detail_transition
+            .select(None, self.selected_key.as_deref());
+        self.list_state.reset(self.packages.len());
     }
 
     pub(super) fn open_op(&mut self, kind: OpKind, pkg: InstalledPackage, cx: &mut Context<Self>) {
@@ -320,7 +300,7 @@ impl ScopeApp {
     }
 
     pub(super) fn open_op_by_key(&mut self, kind: OpKind, key: &str, cx: &mut Context<Self>) {
-        let Some(pkg) = self.packages.entries.iter().find(|p| p.key == key).cloned() else {
+        let Some(pkg) = self.packages.iter().find(|p| p.key == key).cloned() else {
             return;
         };
         self.open_op(kind, pkg, cx);
@@ -520,10 +500,7 @@ impl ScopeApp {
         cx.spawn(async move |this, cx| {
             cx.background_executor().timer(Duration::from_secs(3)).await;
             this.update(cx, |this, cx| {
-                if matches!(
-                    this.updater.status,
-                    UpdaterStatus::UpToDate | UpdaterStatus::Error { .. }
-                ) {
+                if matches!(this.updater.status, UpdaterStatus::UpToDate) {
                     this.settings_checked = false;
                     cx.notify();
                 }
@@ -556,14 +533,18 @@ impl ScopeApp {
                             this.updater.status = UpdaterStatus::Available(check)
                         }
                         Ok(Ok(None)) => this.updater.status = UpdaterStatus::UpToDate,
-                        Ok(Err(message)) => this.updater.status = UpdaterStatus::Error { message },
+                        Ok(Err(message)) => {
+                            this.updater.status = UpdaterStatus::CheckFailed { message }
+                        }
                         Err(_) => {
-                            this.updater.status = UpdaterStatus::Error {
+                            this.updater.status = UpdaterStatus::CheckFailed {
                                 message: "Update check stopped. Please try again.".into(),
                             }
                         }
                     }
-                    if this.settings_checked {
+                    if this.settings_checked
+                        && matches!(this.updater.status, UpdaterStatus::UpToDate)
+                    {
                         this.revert_settings_check_label_later(cx);
                     }
                     cx.notify();
@@ -621,34 +602,6 @@ impl ScopeApp {
         .detach();
     }
 
-    fn filtered(&self, query: &str) -> Vec<InstalledPackage> {
-        let mut out = Vec::new();
-        let Some(scan) = &self.scan else {
-            return out;
-        };
-        for (index, pkg) in scan.packages.iter().enumerate() {
-            if !self.source_filter.matches(pkg.source) {
-                continue;
-            }
-            if !crate::domain::listing::is_visible(pkg, self.show_all) {
-                continue;
-            }
-            if self.view_mode == ViewMode::Updates && !pkg.has_update {
-                continue;
-            }
-            if !query.is_empty()
-                && !self
-                    .search_blobs
-                    .get(index)
-                    .is_some_and(|blob| blob.contains(query))
-            {
-                continue;
-            }
-            out.push(pkg.clone());
-        }
-        out
-    }
-
     fn banner_stack(&self, entity: &WeakEntity<ScopeApp>) -> Vec<AnyElement> {
         let mut banners: Vec<AnyElement> = Vec::new();
         if self.updater.show_banner() {
@@ -676,38 +629,14 @@ impl ScopeApp {
                     ))
                     .into_any_element(),
             );
-        } else {
-            for (label, message) in self
-                .scan
-                .as_ref()
-                .map(|scan| self.scan_notices.visible(&scan.availability))
-                .unwrap_or_default()
-            {
-                let dismissed_message = message.to_string();
-                banners.push(
-                    div()
-                        .mx(px(32.))
-                        .mt(px(10.))
-                        .child(dismissible_banner(
-                            format!("source-warning-dismiss-{label}").into(),
-                            &format!("{label}: {message}"),
-                            BannerKind::Warn,
-                            act(entity, move |this, cx| {
-                                this.scan_notices.dismiss(label, dismissed_message.clone());
-                                cx.notify();
-                            }),
-                        ))
-                        .into_any_element(),
-                );
-            }
         }
         banners
     }
 
     fn list_element(&self, list_entity: &Entity<ScopeApp>, cx: &App) -> AnyElement {
-        if self.loading && self.packages.entries.is_empty() {
+        if self.loading && self.packages.is_empty() {
             loading_state(cx).into_any_element()
-        } else if self.packages.entries.is_empty() {
+        } else if self.packages.is_empty() {
             let has_query = !self.search_input.read(cx).value().is_empty();
             let entity = list_entity.downgrade();
             let clear = move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
@@ -725,7 +654,7 @@ impl ScopeApp {
             let list_entity = list_entity.clone();
             let list_el = list(state, move |index, _window, cx| {
                 let this = list_entity.read(cx);
-                match this.packages.entries.get(index) {
+                match this.packages.get(index) {
                     Some(pkg) => {
                         let selected = this.selected_key.as_deref() == Some(pkg.key.as_str());
                         let expanded = selected || this.detail_transition.visible(&pkg.key);
@@ -765,7 +694,7 @@ impl ScopeApp {
                 .child(self.smooth_scroll.layer())
                 .child(
                     self.detail_transition
-                        .layer(self.list_state.clone(), &self.packages.entries),
+                        .layer(self.list_state.clone(), &self.packages),
                 )
                 .child(list_el)
                 .child(Scrollbar::vertical(&self.list_state).styles(|styles| {

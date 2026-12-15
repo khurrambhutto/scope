@@ -15,8 +15,8 @@ impl ScopeApp {
             .selected_key
             .as_ref()
             .and_then(|key| {
-                self.scan
-                    .as_ref()?
+                self.packages
+                    .scan()?
                     .packages
                     .iter()
                     .find(|pkg| &pkg.key == key)
@@ -43,12 +43,7 @@ impl ScopeApp {
                         update.details,
                         update.complete,
                     ) {
-                        if let Some(index) = this
-                            .packages
-                            .entries
-                            .iter()
-                            .position(|entry| entry.key == pkg.key)
-                        {
+                        if let Some(index) = this.packages.position(&pkg.key) {
                             this.list_state.splice(index..index + 1, 1);
                         }
                         cx.notify();

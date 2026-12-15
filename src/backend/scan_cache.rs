@@ -1,10 +1,12 @@
 use super::Scan;
 use std::path::PathBuf;
+use std::sync::Arc;
 
-pub(super) fn store(scan: Scan) {
-    static WRITER: std::sync::OnceLock<std::sync::mpsc::Sender<Scan>> = std::sync::OnceLock::new();
+pub(super) fn store(scan: Arc<Scan>) {
+    static WRITER: std::sync::OnceLock<std::sync::mpsc::Sender<Arc<Scan>>> =
+        std::sync::OnceLock::new();
     let writer = WRITER.get_or_init(|| {
-        let (tx, rx) = std::sync::mpsc::channel::<Scan>();
+        let (tx, rx) = std::sync::mpsc::channel::<Arc<Scan>>();
         std::thread::spawn(move || {
             for scan in rx {
                 if let Some(path) = cache_path() {
@@ -32,6 +34,9 @@ pub(super) fn read() -> Option<Scan> {
 }
 
 fn write(scan: &Scan, path: &std::path::Path) {
+    if scan.availability.incomplete_inventory {
+        return;
+    }
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
     }
@@ -70,6 +75,9 @@ mod tests {
         write(&scan, &path);
         scan.scanned_at_ms = 2;
         scan.packages[0].version = "2.0.0".into();
+        write(&scan, &path);
+        scan.availability.incomplete_inventory = true;
+        scan.packages.clear();
         write(&scan, &path);
         let saved: Scan = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
         assert_eq!(saved.scanned_at_ms, 2);

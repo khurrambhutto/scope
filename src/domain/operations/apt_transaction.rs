@@ -41,7 +41,15 @@ pub async fn simulate(operation: Operation, package_id: &str) -> anyhow::Result<
     if !output.success {
         anyhow::bail!("APT simulation failed: {}", output.stderr.trim())
     }
-    parse(&output.stdout, operation, package_id)
+    let native = if package_id.contains(':') {
+        Some(crate::domain::apt::native_architecture().await?)
+    } else {
+        None
+    };
+    let alias = native
+        .as_deref()
+        .and_then(|arch| crate::domain::apt::native_alias(package_id, arch));
+    parse_actions(&output.stdout, operation, package_id, alias)
 }
 
 pub fn parse(
@@ -49,31 +57,44 @@ pub fn parse(
     operation: Operation,
     package_id: &str,
 ) -> anyhow::Result<AptTransaction> {
+    parse_actions(stdout, operation, package_id, None)
+}
+
+fn parse_actions(
+    stdout: &str,
+    operation: Operation,
+    package_id: &str,
+    native_alias: Option<&str>,
+) -> anyhow::Result<AptTransaction> {
     let mut installs = Vec::new();
     let mut upgrades = Vec::new();
     let mut removals = Vec::new();
+    let mut actions = Vec::new();
     let mut target_purged = false;
     for line in stdout.lines().map(str::trim) {
-        if let Some(rest) = line
-            .strip_prefix("Remv ")
-            .or_else(|| line.strip_prefix("Purg "))
-        {
-            if let Some(name) = rest.split_whitespace().next() {
-                target_purged |= line.starts_with("Purg ") && name == package_id;
-                removals.push(name.to_string());
+        let mut fields = line.split_whitespace();
+        let (Some(action), Some(name)) = (fields.next(), fields.next()) else {
+            continue;
+        };
+        if !matches!(action, "Inst" | "Remv" | "Purg" | "Conf") {
+            continue;
+        }
+        actions.push(line.split_whitespace().collect::<Vec<_>>().join(" "));
+        let name = if Some(name) == native_alias {
+            package_id
+        } else {
+            name
+        };
+        match action {
+            "Remv" | "Purg" => {
+                target_purged |= action == "Purg" && name == package_id;
+                removals.push(name.to_owned());
             }
-        } else if let Some(rest) = line.strip_prefix("Inst ") {
-            if let Some(name) = rest.split_whitespace().next() {
-                if rest
-                    .split_whitespace()
-                    .nth(1)
-                    .is_some_and(|value| value.starts_with('['))
-                {
-                    upgrades.push(name.to_string());
-                } else {
-                    installs.push(name.to_string());
-                }
+            "Inst" if fields.next().is_some_and(|value| value.starts_with('[')) => {
+                upgrades.push(name.to_owned());
             }
+            "Inst" => installs.push(name.to_owned()),
+            _ => {}
         }
     }
     installs.sort();
@@ -101,16 +122,6 @@ pub fn parse(
             )
         }
     }
-    let mut actions: Vec<_> = stdout
-        .lines()
-        .map(str::trim)
-        .filter(|line| {
-            ["Inst ", "Remv ", "Purg ", "Conf "]
-                .iter()
-                .any(|prefix| line.starts_with(prefix))
-        })
-        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
-        .collect();
     actions.sort();
     let canonical = format!(
         "install:{}\nupgrade:{}\nremove:{}\nactions:{}\n",
@@ -209,6 +220,17 @@ mod tests {
     }
 
     #[test]
+    fn fingerprint_includes_action_versions_with_any_field_spacing() {
+        let purge = |line| {
+            parse(line, Operation::Uninstall, "demo")
+                .unwrap()
+                .fingerprint
+        };
+        assert_eq!(purge("Purg demo [1]"), purge("Purg\tdemo  [1]"));
+        assert_ne!(purge("Purg\tdemo [1]"), purge("Purg\tdemo [2]"));
+    }
+
+    #[test]
     fn distinguishes_new_dependencies_from_upgrades_with_architecture_brackets() {
         let transaction = parse(
             "Inst demo (2.0 local-deb [amd64])\nInst libexample1 (1.0 Ubuntu [amd64])\nInst helper [1.0] (2.0 Ubuntu [amd64])\n",
@@ -274,6 +296,29 @@ mod tests {
         )
         .unwrap_err();
         assert!(error.to_string().contains("protected package 'systemd'"));
+    }
+
+    #[test]
+    fn only_the_native_target_may_omit_its_qualifier() {
+        let purge = "Purg demo [1.0]\nPurg demo:i386 [1.1]\n";
+        let tx = parse_actions(purge, Operation::Uninstall, "demo:amd64", Some("demo")).unwrap();
+        assert_eq!(tx.removals, ["demo:amd64", "demo:i386"]);
+        assert!(parse("Purg demo [1.0]\n", Operation::Uninstall, "demo:i386").is_err());
+        assert!(parse_actions(
+            "Purg demo:i386 [1]\n",
+            Operation::Uninstall,
+            "demo:amd64",
+            Some("demo")
+        )
+        .is_err());
+        let update = parse_actions(
+            "Inst demo [1] (2 Ubuntu [amd64])",
+            Operation::Update,
+            "demo:amd64",
+            Some("demo"),
+        )
+        .unwrap();
+        assert_eq!(update.upgrades, ["demo:amd64"]);
     }
 
     #[test]

@@ -82,11 +82,7 @@ pub fn check_target(target: &crate::domain::operations::OperationTarget) -> Prot
 
 fn check_apt(name: &str) -> Protection {
     let lower = name.to_lowercase();
-    let stripped = lower
-        .strip_suffix(":amd64")
-        .or_else(|| lower.strip_suffix(":i386"))
-        .unwrap_or(&lower);
-    let n = stripped;
+    let n = crate::domain::apt::base_name(&lower);
 
     const CRITICAL: &[&str] = &[
         "ubuntu-desktop",
@@ -223,6 +219,18 @@ mod tests {
                 check_package(PackageSource::Apt, name).protected,
                 "expected '{name}' to be protected"
             );
+        }
+    }
+
+    #[test]
+    fn critical_packages_are_protected_on_every_architecture() {
+        for id in [
+            "systemd:amd64",
+            "systemd:i386",
+            "systemd:arm64",
+            "apt:riscv64",
+        ] {
+            assert!(check_package(PackageSource::Apt, id).protected, "{id}");
         }
     }
 

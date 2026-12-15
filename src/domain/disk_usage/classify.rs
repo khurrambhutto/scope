@@ -140,10 +140,10 @@ pub fn classify_dir(
     has_cachedir_tag: bool,
 ) -> (DiskCategory, bool, Option<String>) {
     let (inherited, inherited_rebuildable) = parent;
-    if !path.starts_with(home) {
+    let Ok(relative) = path.strip_prefix(home) else {
         return (DiskCategory::System, false, None);
-    }
-    if let Some(found) = path_rule(home, xdg, path, name) {
+    };
+    if let Some(found) = path_rule(relative, xdg, path, name) {
         return found;
     }
     if name == "node_modules" || name == ".venv" {
@@ -164,56 +164,59 @@ pub fn classify_dir(
 }
 
 fn path_rule(
-    home: &Path,
+    relative: &Path,
     xdg: &XdgDirs,
     path: &Path,
     name: &str,
 ) -> Option<(DiskCategory, bool, Option<String>)> {
-    let rel = |p: &str| home.join(p);
     let owned = |category| Some((category, false, None));
 
-    if path == rel(".local/share/Trash") {
-        return owned(DiskCategory::Trash);
+    // Compare borrowed paths, avoiding a new absolute path per rule per directory.
+    let rel = relative.to_str();
+    match rel {
+        Some(".local/share/Trash") => return owned(DiskCategory::Trash),
+        Some(
+            ".local/share/Steam"
+            | ".var/app/com.valvesoftware.Steam"
+            | "Games"
+            | "AppImages"
+            | "Applications"
+            | ".local/share/flatpak",
+        ) => {
+            return owned(DiskCategory::Apps);
+        }
+        _ => {}
     }
-    if path == rel(".local/share/Steam")
-        || path == rel(".var/app/com.valvesoftware.Steam")
-        || path == rel("Games")
-        || path == rel("AppImages")
-        || path == rel("Applications")
-    {
-        return owned(DiskCategory::Apps);
-    }
-    if path.parent() == Some(rel(".var/app").as_path()) {
+    if matches!(
+        relative.parent().and_then(Path::to_str),
+        Some(".var/app" | "snap")
+    ) {
         return Some((DiskCategory::Apps, false, Some(name.to_string())));
-    }
-    if path.parent() == Some(rel("snap").as_path()) {
-        return Some((DiskCategory::Apps, false, Some(name.to_string())));
-    }
-    if path == rel(".local/share/flatpak") {
-        return owned(DiskCategory::Apps);
     }
     if path == xdg.cache {
         return Some((DiskCategory::Cache, true, None));
     }
-    let developer = [
-        ".cargo",
-        ".rustup",
-        ".npm",
-        ".bun",
-        "go",
-        ".gradle",
-        ".m2",
-        ".local/share/uv",
-        ".local/share/pipx",
-        ".nvm",
-        ".pyenv",
-        ".local/share/JetBrains",
-        "code",
-        "Projects",
-        "src",
-        "dev",
-    ];
-    if developer.iter().any(|p| path == rel(p)) {
+    if matches!(
+        rel,
+        Some(
+            ".cargo"
+                | ".rustup"
+                | ".npm"
+                | ".bun"
+                | "go"
+                | ".gradle"
+                | ".m2"
+                | ".local/share/uv"
+                | ".local/share/pipx"
+                | ".nvm"
+                | ".pyenv"
+                | ".local/share/JetBrains"
+                | "code"
+                | "Projects"
+                | "src"
+                | "dev"
+        )
+    ) {
         return owned(DiskCategory::Developer);
     }
     if path == xdg.pictures {
@@ -374,6 +377,33 @@ mod tests {
             false,
         );
         assert_eq!(cat, DiskCategory::Developer);
+    }
+
+    #[test]
+    fn home_rules_do_not_match_nested_directories_or_override_the_cache_root() {
+        let home = home();
+        let xdg = XdgDirs::from_user_dirs(&home, home.join(".cargo"), None);
+        for (relative, expected) in [
+            (".cargo", DiskCategory::Cache),
+            ("Projects", DiskCategory::Developer),
+            ("backup/Projects", DiskCategory::Other),
+            (".local/share/JetBrains", DiskCategory::Developer),
+            ("backup/.local/share/JetBrains", DiskCategory::Other),
+            ("backup/snap/firefox", DiskCategory::Other),
+        ] {
+            let path = home.join(relative);
+            let name = path.file_name().unwrap().to_str().unwrap();
+            let (category, _, owner) = classify_dir(
+                &home,
+                &xdg,
+                (DiskCategory::Other, false),
+                &path,
+                name,
+                false,
+            );
+            assert_eq!(category, expected, "{relative}");
+            assert!(owner.is_none());
+        }
     }
 
     #[test]

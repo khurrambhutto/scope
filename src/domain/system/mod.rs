@@ -16,7 +16,6 @@ const MAX_CAPTURE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_LOG_BYTES: usize = 1024 * 1024;
 const MAX_LINE_BYTES: usize = 16 * 1024;
 const MAX_STREAM_LINES: usize = 2_000;
-const TRUNCATED: &str = "\n[scope] output truncated\n";
 
 #[derive(Debug, thiserror::Error)]
 pub enum SystemError {
@@ -28,6 +27,19 @@ pub enum SystemError {
     },
     #[error("{program} timed out after {timeout:?}")]
     Timeout { program: String, timeout: Duration },
+    #[error("{program} {stream} exceeded the {limit}-byte capture limit")]
+    OutputLimit {
+        program: String,
+        stream: &'static str,
+        limit: usize,
+    },
+    #[error("Could not read {program} {stream}: {source}")]
+    Read {
+        program: String,
+        stream: &'static str,
+        #[source]
+        source: std::io::Error,
+    },
     #[error("{program} failed (exit {exit_code:?}): {stderr}")]
     NonZero {
         program: String,
@@ -93,8 +105,8 @@ pub async fn capture_output_context(
     let captured = tokio::time::timeout(timeout, async {
         tokio::join!(
             child.wait(),
-            read_limited(stdout, MAX_CAPTURE_BYTES),
-            read_limited(stderr, MAX_CAPTURE_BYTES)
+            read_limited(stdout, program, "stdout", MAX_CAPTURE_BYTES),
+            read_limited(stderr, program, "stderr", MAX_CAPTURE_BYTES)
         )
     })
     .await;
@@ -104,8 +116,8 @@ pub async fn capture_output_context(
                 program: program.to_string(),
                 source,
             })?,
-            stdout,
-            stderr,
+            stdout?,
+            stderr?,
         ),
         Err(_) => {
             kill_process_group(process_group).await;
@@ -137,14 +149,28 @@ async fn kill_process_group(process_group: Option<u32>) {
     }
 }
 
-async fn read_limited<R>(mut reader: R, limit: usize) -> String
+async fn read_limited<R>(
+    mut reader: R,
+    program: &str,
+    stream: &'static str,
+    limit: usize,
+) -> Result<String, SystemError>
 where
     R: tokio::io::AsyncRead + Unpin,
 {
     let mut kept = Vec::new();
     let mut truncated = false;
     let mut buffer = [0_u8; 8192];
-    while let Ok(read) = reader.read(&mut buffer).await {
+    // Drain even after reaching the cap so the child can finish within its timeout.
+    loop {
+        let read = reader
+            .read(&mut buffer)
+            .await
+            .map_err(|source| SystemError::Read {
+                program: program.to_owned(),
+                stream,
+                source,
+            })?;
         if read == 0 {
             break;
         }
@@ -152,11 +178,15 @@ where
         kept.extend_from_slice(&buffer[..read.min(remaining)]);
         truncated |= read > remaining;
     }
-    let mut output = String::from_utf8_lossy(&kept).into_owned();
     if truncated {
-        output.push_str(TRUNCATED);
+        return Err(SystemError::OutputLimit {
+            program: program.to_owned(),
+            stream,
+            limit,
+        });
     }
-    output
+    Ok(String::from_utf8(kept)
+        .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
 }
 
 pub async fn capture_stdout(
@@ -164,7 +194,16 @@ pub async fn capture_stdout(
     args: &[&str],
     timeout: Duration,
 ) -> Result<String, SystemError> {
-    let out = capture_output(program, args, timeout).await?;
+    capture_stdout_env(program, args, &[], timeout).await
+}
+
+pub async fn capture_stdout_env(
+    program: &str,
+    args: &[&str],
+    envs: &[(&str, &str)],
+    timeout: Duration,
+) -> Result<String, SystemError> {
+    let out = capture_output_env(program, args, envs, timeout).await?;
     if out.success {
         Ok(out.stdout)
     } else {
@@ -607,12 +646,39 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn capture_output_bounds_large_stdout() {
-        let output = capture_output("seq", &["1", "1000000"], Duration::from_secs(5))
+    async fn incomplete_output_never_reaches_a_parser_even_on_success() {
+        let error = capture_output("seq", &["1", "1000000"], Duration::from_secs(5))
             .await
-            .unwrap();
-        assert!(output.stdout.len() <= MAX_CAPTURE_BYTES + TRUNCATED.len());
-        assert!(output.stdout.ends_with(TRUNCATED));
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            SystemError::OutputLimit {
+                stream: "stdout",
+                ..
+            }
+        ));
+        let error = capture_stdout("sh", &["-c", "seq 1 1000000 >&2"], Duration::from_secs(5))
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            SystemError::OutputLimit {
+                stream: "stderr",
+                ..
+            }
+        ));
+    }
+
+    #[tokio::test]
+    async fn exact_capture_limit_and_literal_marker_are_valid() {
+        let bytes = b"[scope] output truncated";
+        assert_eq!(
+            read_limited(&bytes[..], "test", "stdout", bytes.len())
+                .await
+                .unwrap()
+                .as_bytes(),
+            bytes
+        );
     }
 
     #[tokio::test]
