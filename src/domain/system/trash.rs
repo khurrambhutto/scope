@@ -155,7 +155,7 @@ fn encode_path(path: &Path) -> String {
     out
 }
 
-fn deletion_date(now: std::time::SystemTime) -> String {
+pub(crate) fn deletion_date(now: std::time::SystemTime) -> String {
     let secs = now
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)

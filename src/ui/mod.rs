@@ -3,6 +3,7 @@ pub mod detail;
 mod detail_transition;
 pub mod dialog;
 mod disk;
+mod export;
 pub mod filters;
 mod footprint_row;
 mod install_preview;

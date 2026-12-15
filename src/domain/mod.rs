@@ -3,6 +3,7 @@ pub mod appimage;
 pub mod apt;
 pub mod desktop_entries;
 pub mod disk_usage;
+pub mod export;
 pub mod extracted_app;
 pub mod icons;
 pub mod install_metadata;
