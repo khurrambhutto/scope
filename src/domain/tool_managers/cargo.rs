@@ -118,8 +118,8 @@ pub(super) fn parse(
         let installation = ToolInstallation { source: PackageSource::Cargo, manager: manager.clone(), root: root.clone(), environment: None,
             executables, env: env.clone(), protection_reason: None, receipt_hash: fingerprint(format!("{identity}{}", serde_json::to_string(&record)?).as_bytes()),
             update: UpdateRecipe::Cargo { origin: origin.into(), options, version_req: record.version_req },
-            notes: vec!["Uninstall removes only this crate's tracked binaries. Shared registry caches, toolchains, and personal data are kept.".into(),
-                "Updates compile the original source and may run build scripts. Installed features, binaries, profile, and target are retained.".into()] };
+            notes: vec![super::ToolNote::uninstall("Uninstall removes only this crate's tracked binaries. Shared registry caches, toolchains, and personal data are kept."),
+                super::ToolNote::update("Updates compile the original source and may run build scripts. Installed features, binaries, profile, and target are retained.")] };
         let mut pkg = package(id, version, installation)?;
         if origin.starts_with("git+") {
             if let Some((_, revision)) = origin.rsplit_once('#') {

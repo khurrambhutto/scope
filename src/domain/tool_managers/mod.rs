@@ -4,6 +4,8 @@ mod javascript_commands;
 mod javascript_config;
 mod javascript_safety;
 mod javascript_updates;
+mod notes;
+pub use notes::ToolNote;
 pub mod operations;
 mod pipx;
 mod python_updates;
@@ -37,7 +39,7 @@ pub struct ToolInstallation {
     #[serde(default)]
     pub protection_reason: Option<String>,
     pub update: UpdateRecipe,
-    pub notes: Vec<String>,
+    pub notes: Vec<ToolNote>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

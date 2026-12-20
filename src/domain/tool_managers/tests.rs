@@ -200,6 +200,33 @@ fn cargo_command_never_forces_overwrite_and_preserves_original_constraint() {
 }
 
 #[test]
+fn cargo_uninstall_steps_omit_the_update_build_note() {
+    let (_dir, seed) = fixture(PackageSource::Cargo);
+    let packages = cargo::parse(
+        &cargo_receipt("1.0.0", "fast"),
+        seed.manager,
+        seed.root,
+        BTreeMap::new(),
+    )
+    .unwrap();
+    let installation = packages[0].tool_installation.as_ref().unwrap();
+    let text = |operation, candidate| {
+        operations::steps("demo", installation, operation, candidate)
+            .unwrap()
+            .into_iter()
+            .map(|step| step.description)
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let uninstall = text(Operation::Uninstall, "");
+    assert!(uninstall.contains("tracked binaries"));
+    assert!(!uninstall.contains("build scripts"));
+    let update = text(Operation::Update, "1.1.0");
+    assert!(update.contains("build scripts"));
+    assert!(!update.contains("tracked binaries"));
+}
+
+#[test]
 fn command_owned_by_another_environment_is_rejected() {
     use std::os::unix::fs::symlink;
     let (dir, mut installation) = fixture(PackageSource::Uv);
@@ -248,8 +275,7 @@ fn pipx_suffix_and_injected_packages_are_one_environment() {
         .executables
         .contains(&"/home/test/bin/run-alt".into()));
     assert!(installation
-        .notes
-        .iter()
+        .notes_for(crate::domain::operations::Operation::Uninstall)
         .any(|note| note.contains("plugin")));
 }
 

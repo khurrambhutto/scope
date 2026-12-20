@@ -56,9 +56,21 @@ pub(super) async fn inventory(
         let mut env = BTreeMap::new();
         env.insert("UV_TOOL_DIR".into(), root.to_string_lossy().into_owned());
         env.insert("UV_TOOL_BIN_DIR".into(), bin.to_string_lossy().into_owned());
-        let installation = ToolInstallation { source: PackageSource::Uv, manager: manager.clone(), root: root.clone(),
-            environment: Some(environment), executables, env, protection_reason: None, receipt_hash: fingerprint(raw.as_bytes()), update: recipe(&receipt)?,
-            notes: vec!["Upgrade respects this tool's original constraints. Shared caches, Python, and personal data are kept.".into()] };
+        let installation = ToolInstallation {
+            source: PackageSource::Uv,
+            manager: manager.clone(),
+            root: root.clone(),
+            environment: Some(environment),
+            executables,
+            env,
+            protection_reason: None,
+            receipt_hash: fingerprint(raw.as_bytes()),
+            update: recipe(&receipt)?,
+            notes: vec![
+                super::ToolNote::update("Upgrade respects this tool's original constraints."),
+                super::ToolNote::both("Shared caches, Python, and personal data are kept."),
+            ],
+        };
         packages.push(package(&id, &version, installation)?);
     }
     Ok(packages)
