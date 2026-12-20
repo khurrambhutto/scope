@@ -209,6 +209,7 @@ fn size_label(size: &crate::domain::package_details::Measurement) -> String {
         MeasurementStatus::Included => "Included".into(),
         MeasurementStatus::NotMeasured => "Not measured".into(),
         MeasurementStatus::Unattributed => "Unattributed".into(),
+        MeasurementStatus::SizeUnknown => "Size unknown".into(),
         MeasurementStatus::Size | MeasurementStatus::SharedStorage => match size.bytes {
             Some(bytes) if size.complete => measured_size(bytes),
             Some(bytes) => format!("{}+", measured_size(bytes)),

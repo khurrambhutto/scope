@@ -3,7 +3,7 @@ use std::path::Path;
 
 use super::{
     targets::{Discovery, Target},
-    DetailEffect,
+    DetailEffect, DetailItem, Measurement, MeasurementStatus,
 };
 use crate::domain::{
     desktop_entries,
@@ -73,6 +73,33 @@ pub(super) fn discover(pkg: &InstalledPackage) -> Result<Discovery> {
             );
         }
         PackageSource::Desktop => {
+            if let Some(web_app) = pkg.web_app.as_deref() {
+                crate::domain::web_app::verify(web_app)?;
+                discovery.add(
+                    "Launcher",
+                    web_app.launcher.display().to_string(),
+                    DetailEffect::Removed,
+                    Target::File(web_app.launcher.clone()),
+                );
+                for icon in &web_app.icons {
+                    discovery.add(
+                        "Icon",
+                        icon.display().to_string(),
+                        DetailEffect::Removed,
+                        Target::File(icon.clone()),
+                    );
+                }
+                discovery.details.items.push(DetailItem {
+                    label: "Site data".into(),
+                    location: None,
+                    effect: DetailEffect::Kept,
+                    size: Measurement::descriptive(
+                        MeasurementStatus::NotMeasured,
+                        &format!("Stays in {}", web_app.browser_name()),
+                    ),
+                });
+                return Ok(discovery);
+            }
             if let Some(installation) = pkg.extracted_installation.as_deref() {
                 crate::domain::extracted_app::verify(installation)?;
                 discovery.add(
@@ -89,6 +116,14 @@ pub(super) fn discover(pkg: &InstalledPackage) -> Result<Discovery> {
                         Target::File(launcher.clone()),
                     );
                 }
+                for link in installation.links() {
+                    discovery.details.items.push(DetailItem {
+                        label: "Command".into(),
+                        location: Some(link.display().to_string()),
+                        effect: DetailEffect::Removed,
+                        size: link_size(link),
+                    });
+                }
                 discovery.unknown(
                     "User data",
                     "App data is reviewed separately in the uninstall preview",
@@ -103,15 +138,31 @@ pub(super) fn discover(pkg: &InstalledPackage) -> Result<Discovery> {
             );
             let app = desktop_entries::parse_launcher(path)
                 .ok_or_else(|| anyhow::anyhow!("Desktop launcher could not be read"))?;
-            if let Some(executable) = app.executable.and_then(|path| path.canonicalize().ok()) {
-                discovery.add(
-                    "Executable",
-                    executable.display().to_string(),
+            let executable = app.executable.and_then(|path| path.canonicalize().ok());
+            let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+            let folder = executable
+                .as_deref()
+                .zip(home.as_deref())
+                .and_then(|(executable, home)| crate::domain::app_bundle::folder(executable, home));
+            match (folder, executable) {
+                (Some(folder), _) => discovery.add(
+                    "App folder",
+                    folder.display().to_string(),
                     DetailEffect::Informational,
-                    Target::File(executable),
-                );
-            } else {
-                discovery.unknown("Executable", "Launcher executable could not be resolved");
+                    Target::Directory(folder),
+                ),
+                (None, Some(executable)) => discovery.details.items.push(DetailItem {
+                    label: "Executable".into(),
+                    location: Some(executable.display().to_string()),
+                    effect: DetailEffect::Informational,
+                    size: Measurement::descriptive(
+                        MeasurementStatus::SizeUnknown,
+                        "The app's own files are not identified",
+                    ),
+                }),
+                (None, None) => {
+                    discovery.unknown("Executable", "Launcher executable could not be resolved")
+                }
             }
             discovery.unknown(
                 "User data",
@@ -123,6 +174,18 @@ pub(super) fn discover(pkg: &InstalledPackage) -> Result<Discovery> {
     Ok(discovery)
 }
 
+fn link_size(path: &Path) -> Measurement {
+    match path.symlink_metadata() {
+        Ok(metadata) if metadata.file_type().is_symlink() => Measurement {
+            status: MeasurementStatus::Size,
+            bytes: Some(metadata.len()),
+            complete: true,
+            note: None,
+        },
+        _ => Measurement::unknown("Link could not be read"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -132,6 +195,8 @@ mod tests {
         let script = dir.path().join("app");
         let marker = dir.path().join("ran");
         std::fs::write(&script, format!("#!/bin/sh\ntouch {}\n", marker.display())).unwrap();
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
         let launcher = dir.path().join("app.desktop");
         std::fs::write(
             &launcher,
@@ -149,6 +214,10 @@ mod tests {
             .iter()
             .all(|i| i.effect == DetailEffect::Informational));
         assert_eq!(result.details.items[1].label, "Executable");
+        assert_eq!(
+            result.details.items[1].size.status,
+            MeasurementStatus::SizeUnknown
+        );
         assert!(!marker.exists());
     }
     #[test]

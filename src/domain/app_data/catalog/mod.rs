@@ -169,7 +169,11 @@ pub(super) fn identities(pkg: &InstalledPackage) -> Vec<String> {
         }
     }
     if let Some(app) = &pkg.extracted_installation {
-        if let Some(name) = app.root.file_name().and_then(|s| s.to_str()) {
+        for name in [app.root.file_name(), app.launcher.file_stem()]
+            .into_iter()
+            .flatten()
+            .filter_map(|s| s.to_str())
+        {
             names.push(name.to_lowercase());
         }
     }

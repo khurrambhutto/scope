@@ -29,7 +29,7 @@ pub fn can_uninstall(pkg: &InstalledPackage) -> bool {
                 .as_ref()
                 .is_some_and(|i| i.protection_reason.is_none()))
         && (if pkg.source == PackageSource::Desktop {
-            pkg.extracted_installation.is_some()
+            pkg.extracted_installation.is_some() || pkg.web_app.is_some()
         } else {
             !safety::check_package(pkg.source, &pkg.package_id).protected
         })
@@ -51,7 +51,9 @@ pub fn uninstall_block_reason(pkg: &InstalledPackage) -> Option<String> {
     {
         return Some(reason);
     }
-    if pkg.source == PackageSource::Desktop && pkg.extracted_installation.is_some() {
+    if pkg.source == PackageSource::Desktop
+        && (pkg.extracted_installation.is_some() || pkg.web_app.is_some())
+    {
         return None;
     }
     let protection = safety::check_package(pkg.source, &pkg.package_id);

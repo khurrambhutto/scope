@@ -147,6 +147,9 @@ pub(super) fn build(pkg: &InstalledPackage, roots: &Roots, claims: &Claims) -> C
             &mut plan.warnings,
         ));
     }
+    if let Some(app) = &pkg.extracted_installation {
+        candidates.retain(|c| !c.path.starts_with(&app.root) && !app.root.starts_with(&c.path));
+    }
     candidates.sort_by(|a, b| a.path.cmp(&b.path));
     candidates.dedup_by(|a, b| a.path == b.path);
     let mut budget_warning = false;

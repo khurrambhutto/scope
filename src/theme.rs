@@ -43,11 +43,13 @@ pub fn source_label(source: PackageSource) -> &'static str {
     }
 }
 
-pub fn package_source_label(pkg: &InstalledPackage) -> &'static str {
-    if pkg.source == PackageSource::Steam && pkg.app_kind == AppKind::Game {
-        "Steam Game"
+pub fn package_source_label(pkg: &InstalledPackage) -> String {
+    if let Some(web_app) = pkg.web_app.as_deref() {
+        web_app.label()
+    } else if pkg.source == PackageSource::Steam && pkg.app_kind == AppKind::Game {
+        "Steam Game".into()
     } else {
-        source_label(pkg.source)
+        source_label(pkg.source).into()
     }
 }
 
