@@ -523,13 +523,13 @@ pub(super) fn review_element(
 fn review_row(pkg: &InstalledPackage, item: &ReviewItem) -> AnyElement {
     let (package, scope, current, target) = match item {
         ReviewItem::Ready(plan) => (
-            plan.target.id().to_string(),
+            super::dialog::confirmation_package(pkg, plan.target.id()),
             plan.target.install_scope(),
             plan.current_version.clone(),
             plan.target_version.clone(),
         ),
         _ => (
-            pkg.package_id.clone(),
+            super::dialog::confirmation_package(pkg, &pkg.package_id),
             pkg.install_scope,
             pkg.version.clone(),
             pkg.update_version.clone().unwrap_or_default(),
@@ -586,7 +586,9 @@ fn review_row(pkg: &InstalledPackage, item: &ReviewItem) -> AnyElement {
                 .text_size(px(13.))
                 .line_height(px(18.))
                 .text_color(theme::text_dim())
-                .child(theme::format_size(pkg.size_bytes)),
+                .when(pkg.size_bytes > 0, |size| {
+                    size.child(theme::format_size(pkg.size_bytes))
+                }),
         )
         .into_any_element()
 }

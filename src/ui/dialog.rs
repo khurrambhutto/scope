@@ -239,6 +239,16 @@ fn confirmation_version(pkg: &InstalledPackage, plan: &OperationPlan) -> String 
     }
 }
 
+/// The package identity a confirmation shows. Path-based targets (AppImages,
+/// extracted apps, web app shortcuts) show the app name; the path stays in the plan.
+pub(super) fn confirmation_package(pkg: &InstalledPackage, id: &str) -> String {
+    if id.starts_with('/') {
+        theme::display_title(pkg)
+    } else {
+        id.to_string()
+    }
+}
+
 fn confirm_body(
     entity: &WeakEntity<ScopeApp>,
     kind: OpKind,
@@ -266,7 +276,8 @@ fn confirm_body(
             .into_any_element();
     }
 
-    let mut rows: Vec<(&'static str, String)> = vec![("Package", plan.target.id().to_string())];
+    let mut rows: Vec<(&'static str, String)> =
+        vec![("Package", confirmation_package(pkg, plan.target.id()))];
     if let Some(scope) = plan.target.install_scope() {
         rows.push(("Scope", scope.id().to_string()));
     }
@@ -286,9 +297,18 @@ fn confirm_body(
             ));
         }
     }
-    if kind == OpKind::Update
-        || (pkg.source != PackageSource::Snap
-            && !crate::domain::tool_managers::is_tool_source(pkg.source))
+    if kind == OpKind::Update {
+        rows.push((
+            "Size",
+            if pkg.size_bytes == 0 {
+                "Unknown".into()
+            } else {
+                theme::format_size(pkg.size_bytes)
+            },
+        ));
+    } else if pkg.size_bytes > 0
+        && pkg.source != PackageSource::Snap
+        && !crate::domain::tool_managers::is_tool_source(pkg.source)
     {
         rows.push(("Size", theme::format_size(pkg.size_bytes)));
     }

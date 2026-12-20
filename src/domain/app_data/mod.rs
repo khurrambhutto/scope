@@ -201,7 +201,8 @@ pub async fn preview(pkg: &InstalledPackage) -> CleanupPlan {
                 }
                 plan.warnings.push(error);
             } else if !inspected.hidden.is_empty() {
-                plan.disclosures.push(format!("Close the app first. {} background processes couldn't be checked; selecting data accepts that.", inspected.hidden.len()));
+                let close = if inspected.running { "" } else { "Close the app first. " };
+                plan.disclosures.push(format!("{close}{} background processes couldn't be checked; selecting data accepts that.", inspected.hidden.len()));
                 if package.extracted_installation.is_some() {
                     plan.disclosures.push("Uninstalling also accepts those unchecked processes for the app files; a running app or a new gap still stops removal.".into());
                 }
