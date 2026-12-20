@@ -101,7 +101,6 @@ fn group_files(files: &str, configs: &str) -> Result<Discovery> {
             Target::OwnedFiles(paths),
         );
     }
-    discovery.unknown("User data", "APT does not identify app-created user files");
     Ok(discovery)
 }
 

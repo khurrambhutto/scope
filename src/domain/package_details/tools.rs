@@ -32,7 +32,12 @@ pub(super) fn discover(pkg: &InstalledPackage) -> Result<Discovery> {
                 label: "Command".into(),
                 location: Some(path.display().to_string()),
                 effect: DetailEffect::Informational,
-                size: Measurement::descriptive(MeasurementStatus::Included, "Command target included in the package or environment above; not counted twice"),
+                size: Measurement {
+                    status: MeasurementStatus::Included,
+                    bytes: None,
+                    complete: false,
+                    note: None,
+                },
             });
         }
     } else {
