@@ -249,6 +249,7 @@ impl ScopeApp {
             .child(source_select)
             .children(self.scan_notice_control(&entity))
             .child(rescan)
+            .children(self.update_all_button(&entity, cx))
     }
 }
 

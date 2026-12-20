@@ -266,6 +266,19 @@ impl PlanStore {
         self.take_at(plan_id, Instant::now())
     }
 
+    /// Time left before a stored plan expires, without consuming it. Queued
+    /// applies use this to prepare a fresh preview instead of applying a plan
+    /// that `take` would reject.
+    pub fn remaining(&self, plan_id: &str) -> Option<Duration> {
+        self.remaining_at(plan_id, Instant::now())
+    }
+
+    fn remaining_at(&self, plan_id: &str, now: Instant) -> Option<Duration> {
+        let guard = self.lock();
+        let age = now.duration_since(guard.get(plan_id)?.created);
+        PLAN_TTL.checked_sub(age).filter(|left| !left.is_zero())
+    }
+
     fn take_at(&self, plan_id: &str, now: Instant) -> Option<OperationPlan> {
         let mut guard = self.lock();
         let valid = guard
@@ -369,6 +382,19 @@ mod tests {
         let after_ttl = Instant::now() + PLAN_TTL + Duration::from_secs(1);
         let _ = store.take_at("plan-1", after_ttl);
         assert!(store.take("plan-1").is_none());
+    }
+
+    #[test]
+    fn remaining_reports_time_left_without_consuming_the_plan() {
+        let store = PlanStore::default();
+        store.issue(plan("p1"));
+        let left = store.remaining("p1").unwrap();
+        assert!(left <= PLAN_TTL && left > PLAN_TTL - Duration::from_secs(5));
+        assert!(store.remaining("unknown").is_none());
+        let after_ttl = Instant::now() + PLAN_TTL + Duration::from_secs(1);
+        assert!(store.remaining_at("p1", after_ttl).is_none());
+        assert!(store.take("p1").is_some());
+        assert!(store.remaining("p1").is_none());
     }
 
     #[test]

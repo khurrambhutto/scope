@@ -35,6 +35,28 @@ pub fn can_uninstall(pkg: &InstalledPackage) -> bool {
         })
 }
 
+/// Rows that Update all may queue: an available update from a source Scope
+/// can update, with the metadata its preview needs and no protection.
+/// Preview and apply still run every safety check for each queued row.
+pub fn can_update(pkg: &InstalledPackage) -> bool {
+    if !pkg.has_update {
+        return false;
+    }
+    let supported = match pkg.source {
+        PackageSource::Steam | PackageSource::Desktop | PackageSource::JetBrainsToolbox => false,
+        PackageSource::AppImage => pkg.appimage_installation.is_some(),
+        PackageSource::Flatpak => pkg.install_scope.is_some(),
+        source if crate::domain::tool_managers::is_tool_source(source) => pkg
+            .tool_installation
+            .as_ref()
+            .is_some_and(|i| i.protection_reason.is_none()),
+        _ => true,
+    };
+    let known_version = pkg.source == PackageSource::AppImage
+        || !(pkg.version.trim().is_empty() || pkg.version.eq_ignore_ascii_case("unknown"));
+    supported && known_version && !safety::check_package(pkg.source, &pkg.package_id).protected
+}
+
 pub fn uninstall_warning(pkg: &InstalledPackage) -> Option<&'static str> {
     (pkg.source == PackageSource::Apt && pkg.apt_automatic)
         .then_some("Other apps or desktop features may depend on this app.")
@@ -182,6 +204,54 @@ mod tests {
         assert!(!is_listable(&unknown));
         assert!(is_visible(&unknown, true));
         assert!(!can_uninstall(&game));
+    }
+
+    #[test]
+    fn update_all_queues_only_supported_unprotected_updates() {
+        let mut app = package(PackageSource::Apt, "gimp", AppKind::Gui);
+        app.version = "2.10".into();
+        assert!(!can_update(&app));
+        app.has_update = true;
+        assert!(can_update(&app));
+
+        let mut protected = package(PackageSource::Apt, "systemd", AppKind::Gui);
+        protected.version = "255".into();
+        protected.has_update = true;
+        assert!(!can_update(&protected));
+
+        let mut unknown_version = app;
+        unknown_version.version = "unknown".into();
+        assert!(!can_update(&unknown_version));
+
+        for source in [
+            PackageSource::Steam,
+            PackageSource::Desktop,
+            PackageSource::JetBrainsToolbox,
+        ] {
+            let mut read_only = package(source, "570", AppKind::Game);
+            read_only.version = "1".into();
+            read_only.has_update = true;
+            assert!(!can_update(&read_only));
+        }
+
+        let mut flatpak = package(PackageSource::Flatpak, "org.gimp.GIMP", AppKind::Gui);
+        flatpak.version = "2.10".into();
+        flatpak.has_update = true;
+        assert!(!can_update(&flatpak), "missing scope must not be guessed");
+        flatpak.install_scope = Some(crate::domain::package::InstallScope::User);
+        assert!(can_update(&flatpak));
+
+        let mut appimage = package(PackageSource::AppImage, "/opt/tool.AppImage", AppKind::Gui);
+        appimage.has_update = true;
+        assert!(!can_update(&appimage));
+
+        let mut tool = package(PackageSource::Cargo, "ripgrep", AppKind::Cli);
+        tool.version = "14.0.0".into();
+        tool.has_update = true;
+        assert!(
+            !can_update(&tool),
+            "tools need verified installation metadata"
+        );
     }
 
     #[test]

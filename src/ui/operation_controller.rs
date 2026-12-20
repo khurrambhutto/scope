@@ -1,5 +1,8 @@
 use crate::domain::operations::OperationResult;
 
+pub(super) const STREAM_ENDED: &str =
+    "Operation ended before Scope received a result. The system may have changed; Scope will rescan.";
+
 #[derive(Default)]
 pub(super) struct OperationController {
     next_request: u64,
@@ -35,6 +38,33 @@ impl OperationController {
         }
     }
 
+    /// True while `request` is the current preview and nothing applies.
+    /// Update all accepts each of its streamed previews under one request.
+    pub fn is_previewing(&self, request: u64) -> bool {
+        self.preview_request == Some(request) && self.apply_request.is_none()
+    }
+
+    /// Reserves the apply slot for a whole Update all queue confirmed from
+    /// preview `request`. Each queued plan still applies by its own plan ID.
+    pub fn begin_queue(&mut self, request: u64, updater_busy: bool) -> Option<u64> {
+        if updater_busy || !self.is_previewing(request) {
+            return None;
+        }
+        self.preview_request = None;
+        self.active_plan_id = None;
+        self.next_request += 1;
+        self.apply_request = Some(self.next_request);
+        Some(self.next_request)
+    }
+
+    pub fn finish_queue(&mut self, request: u64) -> bool {
+        if !self.accepts_apply(request) {
+            return false;
+        }
+        self.apply_request = None;
+        true
+    }
+
     pub fn begin_apply(&mut self, plan_id: &str, updater_busy: bool) -> Option<u64> {
         if updater_busy
             || self.apply_request.is_some()
@@ -65,10 +95,7 @@ impl OperationController {
     }
 
     pub fn fail_apply(&mut self, request: u64) -> Option<OperationResult> {
-        self.finish_apply(
-            request,
-            OperationResult::failed("Operation ended before Scope received a result. The system may have changed; Scope will rescan."),
-        )
+        self.finish_apply(request, OperationResult::failed(STREAM_ENDED))
     }
 
     pub fn can_start_updater(&self, updater_busy: bool) -> bool {
@@ -198,6 +225,42 @@ mod tests {
 
         controller.finish_apply(apply, successful_result());
         assert!(controller.can_start_updater(false));
+    }
+
+    #[test]
+    fn update_all_queue_holds_the_apply_slot_until_it_finishes() {
+        let mut controller = OperationController::default();
+        let review = controller.begin_preview().unwrap();
+        assert!(controller.is_previewing(review));
+        assert!(controller.begin_queue(review, true).is_none());
+        let queue = controller.begin_queue(review, false).unwrap();
+
+        assert!(controller.is_applying());
+        assert!(!controller.is_previewing(review));
+        assert!(controller.begin_preview().is_none());
+        assert!(controller.begin_queue(review, false).is_none());
+        assert!(!controller.can_start_updater(false));
+        controller.cancel_preview();
+        assert!(controller.accepts_apply(queue));
+
+        assert!(controller.finish_queue(queue));
+        assert!(!controller.finish_queue(queue));
+        assert!(!controller.is_applying());
+        assert!(controller.begin_preview().is_some());
+    }
+
+    #[test]
+    fn a_closed_or_replaced_review_cannot_start_a_queue() {
+        let mut controller = OperationController::default();
+        let review = controller.begin_preview().unwrap();
+        controller.cancel_preview();
+        assert!(!controller.is_previewing(review));
+        assert!(controller.begin_queue(review, false).is_none());
+
+        let stale = controller.begin_preview().unwrap();
+        let current = controller.begin_preview().unwrap();
+        assert!(controller.begin_queue(stale, false).is_none());
+        assert!(controller.begin_queue(current, false).is_some());
     }
 
     fn successful_result() -> OperationResult {

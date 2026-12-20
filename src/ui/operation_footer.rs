@@ -9,6 +9,7 @@ use crate::domain::package::InstalledPackage;
 use crate::theme;
 
 use super::app_view::{act, ScopeApp};
+use super::update_all::QueueSummary;
 use super::widgets::{dismiss_button, progress_bar};
 
 pub(super) enum OperationStatus {
@@ -18,12 +19,15 @@ pub(super) enum OperationStatus {
         requires_auth: bool,
         stage: OperationStage,
         elapsed: u64,
+        /// Position and length of the Update all queue this item belongs to.
+        queue: Option<(usize, usize)>,
     },
     Done {
         kind: OpKind,
         pkg: InstalledPackage,
         result: OperationResult,
     },
+    QueueDone(QueueSummary),
 }
 
 pub(super) fn operation_footer(
@@ -36,15 +40,19 @@ pub(super) fn operation_footer(
             pkg,
             requires_auth,
             stage,
+            queue,
             ..
         } => {
             let title = theme::display_title(pkg);
-            let heading = match stage {
-                OperationStage::Verifying => format!("Checking {title}…"),
-                OperationStage::Executing => match kind {
-                    OpKind::Uninstall => format!("Uninstalling {title}…"),
-                    OpKind::Update => format!("Updating {title}…"),
-                    OpKind::Install => format!("Installing {title}…"),
+            let heading = match (queue, stage) {
+                (Some((position, total)), _) => format!("Updating {position} of {total} · {title}"),
+                (None, stage) => match stage {
+                    OperationStage::Verifying => format!("Checking {title}…"),
+                    OperationStage::Executing => match kind {
+                        OpKind::Uninstall => format!("Uninstalling {title}…"),
+                        OpKind::Update => format!("Updating {title}…"),
+                        OpKind::Install => format!("Installing {title}…"),
+                    },
                 },
             };
             let hint = if *requires_auth {
@@ -78,9 +86,14 @@ pub(super) fn operation_footer(
                 (heading, result.message.clone(), false)
             }
         }
+        OperationStatus::QueueDone(summary) => (summary.heading(), String::new(), false),
     };
     let cancelled = matches!(status, OperationStatus::Done { result, .. } if is_cancelled(result));
-    let failed = matches!(status, OperationStatus::Done { result, .. } if !result.success && !is_cancelled(result));
+    let failed = match status {
+        OperationStatus::Done { result, .. } => !result.success && !is_cancelled(result),
+        OperationStatus::QueueDone(summary) => summary.updated == 0,
+        OperationStatus::Running { .. } => false,
+    };
 
     let warnings: Vec<String> = match status {
         OperationStatus::Done { result, .. } if result.success => result
@@ -95,6 +108,11 @@ pub(super) fn operation_footer(
                 };
                 format!("Could not move {target} to Trash: {}", outcome.message)
             })
+            .collect(),
+        OperationStatus::QueueDone(summary) => summary
+            .problems
+            .iter()
+            .map(|(title, reason)| format!("{title}: {reason}"))
             .collect(),
         _ => Vec::new(),
     };
@@ -166,7 +184,10 @@ pub(super) fn operation_footer(
             "operation-dismiss".into(),
             "Dismiss operation result",
             act(entity, |this, cx| {
-                if matches!(this.operation_status, Some(OperationStatus::Done { .. })) {
+                if matches!(
+                    this.operation_status,
+                    Some(OperationStatus::Done { .. } | OperationStatus::QueueDone(_))
+                ) {
                     this.operation_status = None;
                     cx.notify();
                 }
