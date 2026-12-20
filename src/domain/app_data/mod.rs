@@ -13,8 +13,11 @@ use std::path::PathBuf;
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::domain::package::InstalledPackage;
+use crate::domain::package::{InstalledPackage, PackageSource};
 use identity::{FileIdentity, Roots};
+
+const SNAP_RUNNING: &str =
+    "Close the app before uninstalling. Snap may not remove it while it runs.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CleanupEffect {
@@ -169,11 +172,21 @@ pub async fn preview(pkg: &InstalledPackage) -> CleanupPlan {
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let mut plan = discovery::build(&package, &roots, &claims);
-        if plan.items.iter().any(CleanupItem::selectable) || package.extracted_installation.is_some() {
+        let reviews_data = plan.items.iter().any(CleanupItem::selectable) || package.extracted_installation.is_some();
+        // Scope runs `snap remove` without `--terminate`, so a running snap is
+        // disclosed even without data choices. Native removal is never blocked;
+        // only selected data cleanup waits for the app to close.
+        if !reviews_data && package.source == PackageSource::Snap {
+            if processes::assess(&package, &plan.executables, &roots).running {
+                plan.disclosures.push(SNAP_RUNNING.into());
+            }
+        } else if reviews_data {
             let inspected = processes::assess(&package, &plan.executables, &roots);
             if inspected.running {
                 plan.disclosures.push(if package.extracted_installation.is_some() {
                     "Close the extracted app before uninstalling."
+                } else if package.source == PackageSource::Snap {
+                    SNAP_RUNNING
                 } else {
                     "Close the app before uninstalling with app data selected."
                 }.into());

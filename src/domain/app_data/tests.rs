@@ -754,3 +754,61 @@ fn different_apt_architectures_share_profiles_but_have_distinct_claims() {
         .unwrap()
         .contains("firefox:i386"));
 }
+
+#[test]
+fn flatpak_exact_id_data_is_a_separate_unchecked_choice() {
+    for scope in [InstallScope::User, InstallScope::System] {
+        let mut f = Fixture::new(PackageSource::Flatpak, "org.example.Editor");
+        f.pkg.install_scope = Some(scope);
+        f.pkg.key = format!("flatpak:{}:org.example.Editor", scope.id());
+        let data = f.roots.home.join(".var/app/org.example.Editor");
+        make(&data);
+        make(&f.roots.home.join(".var/app/org.example.EditorPlugin"));
+        let plan = f.plan(&complete());
+        let offered: Vec<_> = plan
+            .items
+            .iter()
+            .filter(|item| matches!(item.action, CleanupAction::Trash))
+            .collect();
+        assert_eq!(offered.len(), 1, "{scope:?}");
+        assert_eq!(offered[0].path, data);
+        assert_eq!(offered[0].effect, CleanupEffect::Trash);
+        assert!(plan.default_selection().is_empty());
+        assert!(validate_selection(&plan, &[offered[0].id.clone()]).is_ok());
+    }
+}
+
+#[test]
+fn flatpak_data_that_is_a_link_or_foreign_mount_is_retained() {
+    let mut f = Fixture::new(PackageSource::Flatpak, "org.example.Editor");
+    f.pkg.install_scope = Some(InstallScope::User);
+    let elsewhere = f.roots.home.join("elsewhere");
+    make(&elsewhere);
+    std::fs::create_dir_all(f.roots.home.join(".var/app")).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, f.roots.home.join(".var/app/org.example.Editor"))
+        .unwrap();
+    let plan = f.plan(&complete());
+    assert_eq!(plan.items[0].effect, CleanupEffect::Unknown);
+    assert!(plan.default_selection().is_empty());
+}
+
+#[test]
+fn large_profiles_keep_a_reviewed_identity_within_the_time_bound() {
+    let f = Fixture::new(PackageSource::Apt, "paperling");
+    let profile = f.profile();
+    for index in 0..25_000 {
+        std::fs::File::create(profile.join(index.to_string())).unwrap();
+    }
+    assert!(identity::verify(&profile, &f.roots).is_ok());
+}
+
+#[test]
+fn anydesk_home_folder_is_offered_but_never_preselected() {
+    let f = Fixture::new(PackageSource::Apt, "anydesk");
+    make(&f.roots.home.join(".anydesk"));
+    make(&f.roots.config.join("anydesk-unrelated"));
+    let plan = f.plan(&complete());
+    assert_eq!(paths(&plan), HashSet::from([f.roots.home.join(".anydesk")]));
+    assert_eq!(plan.items[0].effect, CleanupEffect::Trash);
+    assert!(defaults(&plan).is_empty());
+}

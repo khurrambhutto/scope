@@ -42,6 +42,8 @@ pub(super) struct FileIdentity {
     directory: bool,
 }
 
+const MAX_ENTRIES: usize = 100_000;
+
 pub(super) fn verify(path: &Path, roots: &Roots) -> Result<FileIdentity> {
     if !path.is_absolute()
         || !path.starts_with(&roots.home)
@@ -85,13 +87,15 @@ pub(super) fn verify(path: &Path, roots: &Roots) -> Result<FileIdentity> {
         ancestor = parent.parent();
     }
     if metadata.is_dir() {
+        // Browser profiles under ~/.var/app commonly hold 25k+ entries; the
+        // time bound, not the count, keeps this walk short.
         let started = Instant::now();
         for (count, entry) in walkdir::WalkDir::new(path)
             .follow_links(false)
             .into_iter()
             .enumerate()
         {
-            if count > 20_000 || started.elapsed() > Duration::from_secs(2) {
+            if count > MAX_ENTRIES || started.elapsed() > Duration::from_secs(2) {
                 bail!("Directory ownership inspection is incomplete");
             }
             let entry = entry?;

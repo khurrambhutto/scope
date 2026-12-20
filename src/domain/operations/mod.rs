@@ -4,6 +4,7 @@ mod deb_archive;
 pub mod deb_install;
 pub mod probe;
 pub mod uninstall;
+mod uninstall_disclosures;
 pub mod uninstall_verify;
 pub mod update;
 

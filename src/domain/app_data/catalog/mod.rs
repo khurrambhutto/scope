@@ -6,6 +6,7 @@ use crate::domain::package::{InstalledPackage, PackageSource};
 mod apps;
 mod browsers;
 mod editors;
+mod remote;
 mod xdg_ninja;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,6 +144,7 @@ fn rules() -> impl Iterator<Item = &'static Rule> {
         .iter()
         .chain(editors::RULES)
         .chain(apps::RULES)
+        .chain(remote::RULES)
         .copied()
         .chain(xdg_ninja::RULES.iter())
 }
@@ -259,7 +261,11 @@ mod tests {
 
     #[test]
     fn browser_and_chat_profiles_are_never_default_data() {
-        for rule in browsers::RULES.iter().chain(editors::RULES) {
+        for rule in browsers::RULES
+            .iter()
+            .chain(editors::RULES)
+            .chain(remote::RULES)
+        {
             assert!(rule.sensitive, "{:?}", rule.aliases);
         }
     }

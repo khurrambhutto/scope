@@ -55,11 +55,17 @@ pub(super) async fn discover(pkg: &InstalledPackage) -> Result<Discovery> {
     Ok(discovery)
 }
 
+/// `flatpak uninstall` keeps `~/.var/app/<id>`; the uninstall preview offers it
+/// as a separate choice, so it stays under Review until the modal authorizes it.
 fn add_data(discovery: &mut Discovery, root: PathBuf) {
+    if matches!(root.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+    {
+        return;
+    }
     discovery.add(
         "User data",
         root.display().to_string(),
-        DetailEffect::Kept,
+        DetailEffect::Review,
         Target::Directory(root),
     );
 }
@@ -90,13 +96,15 @@ mod tests {
     }
 
     #[test]
-    fn user_data_is_retained_without_duplicate_subdirectory_rows() {
+    fn existing_user_data_is_one_review_row_and_missing_data_is_omitted() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join(".var/app/org.example.App");
         let mut discovery = Discovery::default();
-        add_data(
-            &mut discovery,
-            PathBuf::from("/home/test/.var/app/org.example.App"),
-        );
+        add_data(&mut discovery, root.clone());
+        assert!(discovery.details.items.is_empty());
+        std::fs::create_dir_all(root.join("config")).unwrap();
+        add_data(&mut discovery, root);
         assert_eq!(discovery.details.items.len(), 1);
-        assert_eq!(discovery.details.items[0].effect, DetailEffect::Kept);
+        assert_eq!(discovery.details.items[0].effect, DetailEffect::Review);
     }
 }

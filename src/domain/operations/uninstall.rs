@@ -101,7 +101,10 @@ pub async fn preview(pkg: &InstalledPackage) -> Result<OperationPlan> {
     let cleanup = if protection.protected {
         Default::default()
     } else {
-        crate::domain::app_data::preview(pkg).await
+        let mut cleanup = crate::domain::app_data::preview(pkg).await;
+        let notices = super::uninstall_disclosures::collect(pkg, snap_details.as_deref()).await;
+        cleanup.disclosures.splice(0..0, notices);
+        cleanup
     };
     Ok(OperationPlan {
         plan_id: new_plan_id(),
