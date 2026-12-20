@@ -167,60 +167,30 @@ pub fn spawn_preview(
     tx: oneshot::Sender<Result<OperationPlan, String>>,
 ) {
     std::thread::spawn(move || {
-        let _ = tx.send(block_on(prepare(&plans, kind, &pkg)));
-    });
-}
-
-/// Update previews Update all prepares concurrently.
-const UPDATE_PREVIEW_WORKERS: usize = 2;
-
-/// Prepares one update preview per package, two at a time, through the same
-/// path as a single preview. Each result carries its package's index.
-pub fn spawn_update_previews(
-    plans: PlanStore,
-    packages: Vec<InstalledPackage>,
-    tx: mpsc::UnboundedSender<(usize, Result<OperationPlan, String>)>,
-) {
-    use futures::StreamExt as _;
-    std::thread::spawn(move || {
-        block_on(async {
-            let plans = &plans;
-            let mut previews =
-                futures::stream::iter(packages.iter().enumerate())
-                    .map(|(index, pkg)| async move {
-                        (index, prepare(plans, OpKind::Update, pkg).await)
-                    })
-                    .buffer_unordered(UPDATE_PREVIEW_WORKERS);
-            while let Some(result) = previews.next().await {
-                if tx.unbounded_send(result).is_err() {
-                    return;
+        let plan = match block_on(async {
+            match kind {
+                OpKind::Uninstall => uninstall::preview(&pkg).await,
+                OpKind::Update => {
+                    if !pkg.has_update {
+                        anyhow::bail!(
+                            "'{}' has no updates available.",
+                            crate::theme::display_title(&pkg)
+                        );
+                    }
+                    update::preview(&pkg).await
                 }
+                OpKind::Install => install_preview(&pkg).await,
             }
-        });
+        }) {
+            Ok(plan) => plan,
+            Err(error) => {
+                let _ = tx.send(Err(error.to_string()));
+                return;
+            }
+        };
+        register_preview(&plans, &plan);
+        let _ = tx.send(Ok(plan));
     });
-}
-
-async fn prepare(
-    plans: &PlanStore,
-    kind: OpKind,
-    pkg: &InstalledPackage,
-) -> Result<OperationPlan, String> {
-    let plan = match kind {
-        OpKind::Uninstall => uninstall::preview(pkg).await,
-        OpKind::Update => {
-            if !pkg.has_update {
-                return Err(format!(
-                    "'{}' has no updates available.",
-                    crate::theme::display_title(pkg)
-                ));
-            }
-            update::preview(pkg).await
-        }
-        OpKind::Install => install_preview(pkg).await,
-    }
-    .map_err(|error| error.to_string())?;
-    register_preview(plans, &plan);
-    Ok(plan)
 }
 
 fn register_preview(plans: &PlanStore, plan: &OperationPlan) {

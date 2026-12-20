@@ -31,7 +31,24 @@ pub(super) enum Dialog {
         plan: Box<OperationPlan>,
         selected_cleanup: Vec<String>,
     },
-    UpdateAll(Box<super::update_all::UpdateAllReview>),
+}
+
+impl Dialog {
+    pub(super) fn kind(&self) -> OpKind {
+        match self {
+            Dialog::Loading { kind, .. }
+            | Dialog::Failed { kind, .. }
+            | Dialog::Confirm { kind, .. } => *kind,
+        }
+    }
+
+    pub(super) fn pkg(&self) -> &InstalledPackage {
+        match self {
+            Dialog::Loading { pkg, .. }
+            | Dialog::Failed { pkg, .. }
+            | Dialog::Confirm { pkg, .. } => pkg,
+        }
+    }
 }
 
 impl ScopeApp {
@@ -43,23 +60,14 @@ impl ScopeApp {
         let Some(dialog) = &self.dialog else {
             return div().into_any_element();
         };
-        let (kind, pkg) = match dialog {
-            Dialog::UpdateAll(review) => {
-                return super::update_all::review_element(entity, review, corner_radius)
-            }
-            Dialog::Loading { kind, pkg }
-            | Dialog::Failed { kind, pkg, .. }
-            | Dialog::Confirm { kind, pkg, .. } => (*kind, pkg),
-        };
-        let title = display_title(pkg);
-        let heading = match kind {
+        let title = display_title(dialog.pkg());
+        let heading = match dialog.kind() {
             OpKind::Uninstall => format!("Uninstall {title}"),
             OpKind::Update => format!("Update {title}"),
             OpKind::Install => format!("Install {title}"),
         };
 
         let body: AnyElement = match dialog {
-            Dialog::UpdateAll(_) => return div().into_any_element(),
             Dialog::Loading { kind, .. } => div()
                 .p(px(20.))
                 .text_color(text_dim())
@@ -92,7 +100,7 @@ impl ScopeApp {
         };
 
         if matches!(dialog, Dialog::Confirm { .. }) {
-            review_modal_shell(heading, body, entity, corner_radius)
+            modal_shell_styled(heading, body, entity, corner_radius, ModalStyle::Review)
         } else {
             modal_shell(heading, body, entity, corner_radius)
         }
@@ -106,15 +114,6 @@ pub(super) fn modal_shell(
     corner_radius: Pixels,
 ) -> AnyElement {
     modal_shell_styled(heading, body, entity, corner_radius, ModalStyle::Operation)
-}
-
-pub(super) fn review_modal_shell(
-    heading: String,
-    body: AnyElement,
-    entity: &WeakEntity<ScopeApp>,
-    corner_radius: Pixels,
-) -> AnyElement {
-    modal_shell_styled(heading, body, entity, corner_radius, ModalStyle::Review)
 }
 
 pub(super) fn settings_modal_shell(
@@ -241,7 +240,7 @@ fn confirmation_version(pkg: &InstalledPackage, plan: &OperationPlan) -> String 
 
 /// The package identity a confirmation shows. Path-based targets (AppImages,
 /// extracted apps, web app shortcuts) show the app name; the path stays in the plan.
-pub(super) fn confirmation_package(pkg: &InstalledPackage, id: &str) -> String {
+fn confirmation_package(pkg: &InstalledPackage, id: &str) -> String {
     if id.starts_with('/') {
         theme::display_title(pkg)
     } else {

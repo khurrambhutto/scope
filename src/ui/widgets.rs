@@ -292,7 +292,7 @@ pub(super) enum ButtonStyle {
 
 pub(super) fn button(
     id: &'static str,
-    label: impl Into<gpui_kit::SharedString>,
+    label: &'static str,
     style: ButtonStyle,
     on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
 ) -> Button {
