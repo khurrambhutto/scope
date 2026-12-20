@@ -89,6 +89,8 @@ pub struct InstalledPackage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extracted_installation: Option<Box<crate::domain::extracted_app::ExtractedInstallation>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_app: Option<Box<crate::domain::web_app::WebApp>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_note: Option<String>,
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -132,6 +134,7 @@ impl InstalledPackage {
             tool_installation: None,
             appimage_installation: None,
             extracted_installation: None,
+            web_app: None,
             update_note: None,
             name: String::new(),
             display_name: None,

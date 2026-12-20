@@ -58,7 +58,8 @@ To install a downloaded `.deb` or AppImage, choose **Open With → Scope**. A sm
 | uv tools, pipx, Cargo | Yes | Yes |
 | npm global, Bun global | Yes | Yes |
 | AppImage in `~/AppImages` (installed by Scope or Gear Lever) | Yes | Yes, when the AppImage publishes update information |
-| Verified extracted AppDir under `~/.local/opt` | Yes, after ownership and launcher checks | No |
+| Verified extracted apps: AppDirs under `~/.local/opt`, Zed in `~/.local/zed.app`, Antigravity in `~/.local/share/Antigravity` | Yes, after ownership and launcher checks | No |
+| Browser web app shortcuts (Chrome, Chromium, Brave, Edge, Vivaldi, Helium and others) | Removes the shortcut and its icons; the browser keeps the site | No |
 | Other AppImages, unmanaged desktop launchers | Discovery only | Discovery only |
 | Steam games | Read-only | Open in Steam |
 | JetBrains Toolbox IDEs | Read-only | Open Toolbox |

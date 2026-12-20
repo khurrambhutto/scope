@@ -100,6 +100,13 @@ pub async fn preview(pkg: &InstalledPackage) -> Result<OperationPlan> {
     };
     let cleanup = if protection.protected {
         Default::default()
+    } else if let OperationTarget::WebApp { web_app } = &target {
+        let mut cleanup = crate::domain::app_data::CleanupPlan::default();
+        cleanup.disclosures.push(format!(
+            "{} still lists this web app. Remove it there too to delete its site data.",
+            web_app.browser.as_deref().unwrap_or("The browser")
+        ));
+        cleanup
     } else {
         let mut cleanup = crate::domain::app_data::preview(pkg).await;
         let notices = super::uninstall_disclosures::collect(pkg, snap_details.as_deref()).await;
@@ -173,8 +180,21 @@ fn build_steps(target: &OperationTarget, protected: bool) -> (AuthMethod, Vec<Pl
         OperationTarget::Extracted { installation } => (
             AuthMethod::None,
             vec![PlanStep {
-                description: format!("Move the verified installation {} and its {} launcher(s) to Trash.", installation.root.display(), installation.launchers.len()),
+                description: format!("Move the verified installation {}, its {} launcher(s) and {} command link(s) to Trash.", installation.root.display(), installation.launchers.len(), installation.links().count()),
                 command_summary: format!("gio trash -- {}", installation.root.display()),
+            }],
+        ),
+        OperationTarget::WebApp { web_app } => (
+            AuthMethod::None,
+            vec![PlanStep {
+                description: format!(
+                    "Move the {} web app shortcut {} and its {} icon(s) to Trash. {} keeps the site and its data.",
+                    web_app.browser_name(),
+                    web_app.launcher.display(),
+                    web_app.icons.len(),
+                    web_app.browser_name(),
+                ),
+                command_summary: format!("gio trash -- {}", web_app.launcher.display()),
             }],
         ),
         OperationTarget::Desktop { .. } => {
@@ -308,6 +328,9 @@ async fn apply_native(
     match &plan.target {
         OperationTarget::Extracted { installation } => {
             crate::domain::extracted_app::uninstall(installation, &plan.cleanup, on_line).await
+        }
+        OperationTarget::WebApp { web_app } => {
+            crate::domain::web_app::uninstall(web_app, on_line).await
         }
         OperationTarget::Tool {
             package_id,

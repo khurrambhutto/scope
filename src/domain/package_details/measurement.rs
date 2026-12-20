@@ -18,6 +18,7 @@ pub enum MeasurementStatus {
     Included,
     NotMeasured,
     Unattributed,
+    SizeUnknown,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

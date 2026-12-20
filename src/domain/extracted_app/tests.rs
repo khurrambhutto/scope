@@ -283,3 +283,193 @@ async fn readonly_live_extracted_installation_discovery() {
         Err(error) => println!("Live read-only extracted preflight: {error}"),
     }
 }
+
+fn empty_roots(temp: &tempfile::TempDir) -> Roots {
+    let home = temp.path().canonicalize().unwrap().join("home");
+    let applications = home.join(".local/share/applications");
+    let processes = temp.path().join("proc");
+    std::fs::create_dir_all(&applications).unwrap();
+    std::fs::create_dir_all(processes.join("self")).unwrap();
+    std::fs::write(processes.join("self/mountinfo"), "").unwrap();
+    Roots {
+        home,
+        applications,
+        other_applications: Vec::new(),
+        processes,
+    }
+}
+
+fn write_executable(path: &Path, contents: &[u8]) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, contents).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+fn zed(temp: &tempfile::TempDir) -> (Roots, PathBuf, PathBuf) {
+    let roots = empty_roots(temp);
+    let root = roots.home.join(".local/zed.app");
+    write_executable(&root.join("bin/zed"), b"\x7fELFcli");
+    write_executable(&root.join("libexec/zed-editor"), b"\x7fELFeditor");
+    std::fs::create_dir_all(root.join("share/applications")).unwrap();
+    std::fs::write(
+        root.join("share/applications/dev.zed.Zed.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Zed\nExec=zed %U\nIcon=zed\n",
+    )
+    .unwrap();
+    let launcher = roots.applications.join("dev.zed.Zed.desktop");
+    std::fs::write(
+        &launcher,
+        format!(
+            "[Desktop Entry]\nType=Application\nName=Zed\nTryExec={bin}\nExec={bin} %U\nIcon={root}/share/icons/hicolor/512x512/apps/zed.png\nActions=NewWorkspace;\n\n[Desktop Action NewWorkspace]\nExec={bin} --new %U\nName=Open a new workspace\n",
+            bin = root.join("bin/zed").display(),
+            root = root.display()
+        ),
+    )
+    .unwrap();
+    let bin = roots.home.join(".local/bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    std::os::unix::fs::symlink(root.join("bin/zed"), bin.join("zed")).unwrap();
+    std::os::unix::fs::symlink("../zed.app/bin/zed", bin.join("zed-relative")).unwrap();
+    std::os::unix::fs::symlink("/usr/bin/true", bin.join("other")).unwrap();
+    (roots, launcher, root)
+}
+
+fn rename_into(trash: &Path) -> impl Fn(PathBuf) -> std::future::Ready<Result<()>> + '_ {
+    move |path| {
+        std::future::ready(
+            std::fs::rename(&path, trash.join(path.file_name().unwrap())).map_err(Into::into),
+        )
+    }
+}
+
+#[test]
+fn zed_install_is_discovered_with_only_its_absolute_command_link() {
+    let temp = tempfile::tempdir().unwrap();
+    let (roots, launcher, root) = zed(&temp);
+    let install = discover_with_roots(&roots, &launcher).unwrap();
+    assert_eq!(install.root, root);
+    assert_eq!(
+        install.links().collect::<Vec<_>>(),
+        vec![roots.home.join(".local/bin/zed")]
+    );
+}
+
+#[test]
+fn zed_without_its_bundled_editor_stays_discovery_only() {
+    let temp = tempfile::tempdir().unwrap();
+    let (roots, launcher, root) = zed(&temp);
+    std::fs::remove_file(root.join("libexec/zed-editor")).unwrap();
+    assert!(discover_with_roots(&roots, &launcher).is_err());
+}
+
+#[test]
+fn zed_layout_outside_its_reviewed_root_is_rejected() {
+    let temp = tempfile::tempdir().unwrap();
+    let (roots, launcher, root) = zed(&temp);
+    let moved = roots.home.join(".local/zed-copy.app");
+    std::fs::rename(&root, &moved).unwrap();
+    let text = std::fs::read_to_string(&launcher)
+        .unwrap()
+        .replace("zed.app", "zed-copy.app");
+    std::fs::write(&launcher, text).unwrap();
+    assert!(discover_with_roots(&roots, &launcher).is_err());
+}
+
+#[test]
+fn zed_bundle_naming_another_app_is_rejected() {
+    let temp = tempfile::tempdir().unwrap();
+    let (roots, launcher, root) = zed(&temp);
+    std::fs::write(
+        root.join("share/applications/dev.zed.Zed.desktop"),
+        "[Desktop Entry]\nType=Application\nName=Other\n",
+    )
+    .unwrap();
+    assert!(discover_with_roots(&roots, &launcher).is_err());
+}
+
+fn antigravity(temp: &tempfile::TempDir, product: &str) -> (Roots, PathBuf, PathBuf) {
+    let roots = empty_roots(temp);
+    let root = roots.home.join(".local/share/Antigravity");
+    write_executable(
+        &root.join("antigravity"),
+        b"#!/usr/bin/env bash\nexec \"$SCRIPT_DIR/antigravity-bin\" \"$@\"\n",
+    );
+    write_executable(&root.join("antigravity-bin"), b"\x7fELFelectron");
+    std::fs::create_dir_all(root.join("resources")).unwrap();
+    crate::domain::app_bundle::asar::write_fixture(
+        &root.join("resources/app.asar"),
+        &format!(r#"{{"name":"antigravity","productName":"{product}","version":"2.9.1"}}"#),
+    );
+    let launcher = roots.applications.join("antigravity.desktop");
+    std::fs::write(
+        &launcher,
+        format!(
+            "[Desktop Entry]\nType=Application\nName=Antigravity\nIcon={root}/antigravity.png\nTryExec={root}/antigravity\nExec={root}/antigravity %U\nPath={root}\n",
+            root = root.display()
+        ),
+    )
+    .unwrap();
+    (roots, launcher, root)
+}
+
+#[test]
+fn antigravity_install_reads_its_version_from_the_bundle() {
+    let temp = tempfile::tempdir().unwrap();
+    let (roots, launcher, root) = antigravity(&temp, "Antigravity");
+    let install = discover_with_roots(&roots, &launcher).unwrap();
+    assert_eq!((install.root, install.version.as_str()), (root, "2.9.1"));
+}
+
+#[test]
+fn antigravity_folder_with_another_bundle_is_rejected() {
+    let temp = tempfile::tempdir().unwrap();
+    let (roots, launcher, _) = antigravity(&temp, "Something Else");
+    assert!(discover_with_roots(&roots, &launcher).is_err());
+}
+
+#[tokio::test]
+async fn zed_uninstall_moves_root_launcher_and_link_but_keeps_other_links() {
+    let temp = tempfile::tempdir().unwrap();
+    let (roots, launcher, root) = zed(&temp);
+    let install = discover_with_roots(&roots, &launcher).unwrap();
+    let trash = temp.path().join("Trash");
+    std::fs::create_dir(&trash).unwrap();
+    let result = remove(&roots, &install, &[], rename_into(&trash), &|_| {}).await;
+    assert!(result.success && result.warnings.is_empty(), "{result:?}");
+    let bin = roots.home.join(".local/bin");
+    assert!(!root.exists() && !launcher.exists() && is_missing(&bin.join("zed")));
+    assert!(bin.join("other").symlink_metadata().is_ok());
+    assert!(bin.join("zed-relative").symlink_metadata().is_ok());
+}
+
+#[tokio::test]
+async fn retargeted_command_link_stops_removal_before_trash() {
+    let temp = tempfile::tempdir().unwrap();
+    let (roots, launcher, root) = zed(&temp);
+    let install = discover_with_roots(&roots, &launcher).unwrap();
+    let link = roots.home.join(".local/bin/zed");
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink("/usr/bin/true", &link).unwrap();
+    let result = remove(
+        &roots,
+        &install,
+        &[],
+        |_| async { panic!("changed install reached Trash") },
+        &|_| {},
+    )
+    .await;
+    assert!(!result.success && root.exists());
+}
+
+#[test]
+fn checked_link_identity_rejects_a_replaced_link() {
+    let temp = tempfile::tempdir().unwrap();
+    let (roots, launcher, root) = zed(&temp);
+    let install = discover_with_roots(&roots, &launcher).unwrap();
+    let link = roots.home.join(".local/bin/zed");
+    let expected = install.expected(&link).unwrap();
+    assert!(expected.matches(&link).is_ok());
+    std::fs::remove_file(&link).unwrap();
+    std::os::unix::fs::symlink(root.join("libexec/zed-editor"), &link).unwrap();
+    assert!(expected.matches(&link).is_err());
+}
