@@ -11,13 +11,54 @@ const ICON_SIZES: &[&str] = &[
 
 const ICON_EXTENSIONS: &[&str] = &["svg", "png", "xpm"];
 
+/// Lookups in preference order: app artwork, then full-colour category artwork
+/// (Yaru ships settings apps' icons there), then a recolourable `-symbolic` SVG.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Pass {
+    Apps,
+    Categories,
+    Symbolic,
+}
+
+#[derive(Clone, Default)]
+struct ThemeDirs {
+    apps: Vec<PathBuf>,
+    categories: Vec<PathBuf>,
+    other: Vec<PathBuf>,
+    parents: Vec<String>,
+}
+
+impl ThemeDirs {
+    fn dirs(&self, pass: Pass) -> Vec<PathBuf> {
+        match pass {
+            Pass::Apps => self.apps.clone(),
+            Pass::Categories => self.categories.clone(),
+            Pass::Symbolic => [&self.apps, &self.categories, &self.other]
+                .into_iter()
+                .flatten()
+                .cloned()
+                .collect(),
+        }
+    }
+}
+
+/// Symbolic icons are monochrome by the icon naming spec; renderers tint them.
+pub fn is_symbolic(path: &Path) -> bool {
+    path.extension().is_some_and(|ext| ext == "svg")
+        && path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .is_some_and(|stem| stem.ends_with("-symbolic"))
+}
+
 pub struct IconResolver {
     roots: Vec<PathBuf>,
     theme: Option<String>,
     detect_theme: bool,
     resolved: HashMap<String, Option<PathBuf>>,
+    fallbacks: HashMap<String, Option<PathBuf>>,
     private: HashMap<(String, PathBuf), Option<PathBuf>>,
-    themes: HashMap<PathBuf, (Vec<PathBuf>, Vec<String>)>,
+    themes: HashMap<PathBuf, ThemeDirs>,
     directory_entries: HashMap<PathBuf, Option<HashSet<OsString>>>,
 }
 
@@ -42,13 +83,20 @@ impl IconResolver {
             theme,
             detect_theme: false,
             resolved: HashMap::new(),
+            fallbacks: HashMap::new(),
             private: HashMap::new(),
             themes: HashMap::new(),
             directory_entries: HashMap::new(),
         }
     }
 
-    pub fn resolve(&mut self, icon: &str) -> Option<PathBuf> {
+    #[cfg(test)]
+    fn resolve(&mut self, icon: &str) -> Option<PathBuf> {
+        self.resolve_primary(icon)
+            .or_else(|| self.resolve_fallback(icon))
+    }
+
+    fn resolve_primary(&mut self, icon: &str) -> Option<PathBuf> {
         if icon.is_empty() {
             return None;
         }
@@ -58,54 +106,91 @@ impl IconResolver {
         let result = if Path::new(icon).is_absolute() {
             resolve_absolute_icon(Path::new(icon))
         } else {
-            if self.detect_theme {
-                self.theme = detect_icon_theme(&self.roots);
-                self.detect_theme = false;
-            }
+            self.detect_theme();
             let roots = self.roots.clone();
-            self.search_roots(icon, &roots)
+            self.search_roots(icon, &roots, Pass::Apps)
                 .or_else(|| lookup_in_pixmaps(icon))
         };
         self.resolved.insert(icon.to_owned(), result.clone());
         result
     }
 
-    pub fn resolve_for_app(&mut self, icon: &str, executable: Option<&Path>) -> Option<PathBuf> {
-        if let Some(found) = self.resolve(icon) {
-            return Some(found);
+    /// Theme artwork outside the apps context, used only when no app icon exists.
+    fn resolve_fallback(&mut self, icon: &str) -> Option<PathBuf> {
+        if icon.is_empty() || Path::new(icon).is_absolute() {
+            return None;
         }
-        let executable = executable?;
-        let key = (icon.to_owned(), executable.to_path_buf());
-        if let Some(result) = self.private.get(&key) {
+        if let Some(result) = self.fallbacks.get(icon) {
             return result.clone();
         }
-        let executable = fs::canonicalize(executable).unwrap_or_else(|_| executable.to_path_buf());
-        let mut result = None;
-        for prefix in executable.ancestors().take(8) {
-            let roots = [prefix.join("share/icons")];
-            result = self
-                .search_roots(icon, &roots)
-                .or_else(|| lookup_in_pixmaps_at(icon, &prefix.join("share/pixmaps")));
-            if result.is_some() {
-                break;
-            }
-        }
-        self.private.insert(key, result.clone());
+        self.detect_theme();
+        let roots = self.roots.clone();
+        let symbolic = if icon.ends_with("-symbolic") {
+            icon.to_owned()
+        } else {
+            format!("{icon}-symbolic")
+        };
+        let result = self
+            .search_roots(icon, &roots, Pass::Categories)
+            .or_else(|| self.search_roots(&symbolic, &roots, Pass::Symbolic));
+        self.fallbacks.insert(icon.to_owned(), result.clone());
         result
     }
 
-    fn search_roots(&mut self, icon: &str, roots: &[PathBuf]) -> Option<PathBuf> {
+    fn detect_theme(&mut self) {
+        if self.detect_theme {
+            self.theme = detect_icon_theme(&self.roots);
+            self.detect_theme = false;
+        }
+    }
+
+    pub fn resolve_for_app(&mut self, icon: &str, executable: Option<&Path>) -> Option<PathBuf> {
+        if let Some(found) = self.resolve_primary(icon) {
+            return Some(found);
+        }
+        let Some(executable) = executable else {
+            return self.resolve_fallback(icon);
+        };
+        let key = (icon.to_owned(), executable.to_path_buf());
+        let result = match self.private.get(&key) {
+            Some(result) => result.clone(),
+            None => {
+                let executable =
+                    fs::canonicalize(executable).unwrap_or_else(|_| executable.to_path_buf());
+                let mut result = None;
+                for prefix in executable.ancestors().take(8) {
+                    let roots = [prefix.join("share/icons")];
+                    result = self
+                        .search_roots(icon, &roots, Pass::Apps)
+                        .or_else(|| lookup_in_pixmaps_at(icon, &prefix.join("share/pixmaps")));
+                    if result.is_some() {
+                        break;
+                    }
+                }
+                self.private.insert(key, result.clone());
+                result
+            }
+        };
+        result.or_else(|| self.resolve_fallback(icon))
+    }
+
+    fn search_roots(&mut self, icon: &str, roots: &[PathBuf], pass: Pass) -> Option<PathBuf> {
         let mut names = Vec::new();
         if let Some(theme) = &self.theme {
             names.push(theme.clone());
         }
-        if !names.iter().any(|name| name == "hicolor") {
-            names.push("hicolor".into());
+        // GTK's default theme supplies symbolic icons that themes such as Yaru omit.
+        for fallback in ["hicolor", "Adwaita"] {
+            if (fallback == "hicolor" || pass == Pass::Symbolic)
+                && !names.iter().any(|name| name == fallback)
+            {
+                names.push(fallback.into());
+            }
         }
         for name in names {
             for root in roots {
                 if let Some(found) =
-                    self.lookup(&root.join(&name), icon, roots, &mut HashSet::new())
+                    self.lookup(&root.join(&name), icon, roots, pass, &mut HashSet::new())
                 {
                     return Some(found);
                 }
@@ -119,50 +204,28 @@ impl IconResolver {
         root: &Path,
         icon: &str,
         roots: &[PathBuf],
+        pass: Pass,
         visited: &mut HashSet<PathBuf>,
     ) -> Option<PathBuf> {
         if !visited.insert(root.to_path_buf()) {
             return None;
         }
-        let (dirs, parents) = self
+        let theme = self
             .themes
             .entry(root.to_path_buf())
-            .or_insert_with(|| {
-                if !root.is_dir() {
-                    return (Vec::new(), Vec::new());
-                }
-                let mut dirs = Vec::new();
-                for size in ICON_SIZES {
-                    for context in ["apps", ""] {
-                        let dir = root.join(size).join(context);
-                        if dir.is_dir() {
-                            dirs.push(dir);
-                        }
-                    }
-                }
-                let content = fs::read_to_string(root.join("index.theme")).unwrap_or_default();
-                let (declared, parents) = theme_metadata(&content);
-                for name in declared {
-                    let path = Path::new(&name);
-                    if path
-                        .components()
-                        .all(|part| matches!(part, std::path::Component::Normal(_)))
-                    {
-                        let dir = root.join(path);
-                        if !dirs.contains(&dir) && dir.is_dir() {
-                            dirs.push(dir);
-                        }
-                    }
-                }
-                (dirs, parents)
-            })
+            .or_insert_with(|| theme_dirs(root))
             .clone();
-        for dir in dirs {
+        let extensions: &[&str] = if pass == Pass::Symbolic {
+            &["svg"]
+        } else {
+            ICON_EXTENSIONS
+        };
+        for dir in theme.dirs(pass) {
             let names = self
                 .directory_entries
                 .entry(dir.clone())
                 .or_insert_with(|| directory_names(&dir));
-            for ext in ICON_EXTENSIONS {
+            for ext in extensions {
                 let filename = format!("{icon}.{ext}");
                 if names
                     .as_ref()
@@ -176,15 +239,56 @@ impl IconResolver {
                 }
             }
         }
-        for parent in parents {
+        for parent in theme.parents {
             for base in roots {
-                if let Some(found) = self.lookup(&base.join(&parent), icon, roots, visited) {
+                if let Some(found) = self.lookup(&base.join(&parent), icon, roots, pass, visited) {
                     return Some(found);
                 }
             }
         }
         None
     }
+}
+
+fn theme_dirs(root: &Path) -> ThemeDirs {
+    if !root.is_dir() {
+        return ThemeDirs::default();
+    }
+    let mut theme = ThemeDirs::default();
+    for size in ICON_SIZES {
+        for context in ["apps", "", "categories"] {
+            let dir = root.join(size).join(context);
+            if dir.is_dir() {
+                if context == "categories" {
+                    theme.categories.push(dir);
+                } else {
+                    theme.apps.push(dir);
+                }
+            }
+        }
+    }
+    let content = fs::read_to_string(root.join("index.theme")).unwrap_or_default();
+    let (declared, parents) = theme_metadata(&content);
+    theme.parents = parents;
+    for (name, context) in declared {
+        let path = Path::new(&name);
+        if !path
+            .components()
+            .all(|part| matches!(part, std::path::Component::Normal(_)))
+        {
+            continue;
+        }
+        let dir = root.join(path);
+        let dirs = match context {
+            DirContext::Applications => &mut theme.apps,
+            DirContext::Categories => &mut theme.categories,
+            DirContext::Other => &mut theme.other,
+        };
+        if !dirs.contains(&dir) && dir.is_dir() {
+            dirs.push(dir);
+        }
+    }
+    theme
 }
 
 fn directory_names(path: &Path) -> Option<HashSet<OsString>> {
@@ -274,7 +378,14 @@ fn detect_icon_theme(base_dirs: &[PathBuf]) -> Option<String> {
     None
 }
 
-fn theme_metadata(content: &str) -> (Vec<String>, Vec<String>) {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum DirContext {
+    Applications,
+    Categories,
+    Other,
+}
+
+fn theme_metadata(content: &str) -> (Vec<(String, DirContext)>, Vec<String>) {
     let mut section = "";
     let mut declared = Vec::new();
     let mut parents = Vec::new();
@@ -306,13 +417,15 @@ fn theme_metadata(content: &str) -> (Vec<String>, Vec<String>) {
     }
     let declared = declared
         .into_iter()
-        .filter(|name| {
-            !name.is_empty()
-                && contexts
-                    .get(name)
-                    .is_none_or(|context| *context == "Applications")
+        .filter(|name| !name.is_empty())
+        .map(|name| {
+            let context = match contexts.get(name) {
+                None | Some(&"Applications") => DirContext::Applications,
+                Some(&"Categories") => DirContext::Categories,
+                Some(_) => DirContext::Other,
+            };
+            (name.to_string(), context)
         })
-        .map(str::to_string)
         .collect();
     (declared, parents)
 }
@@ -432,9 +545,97 @@ mod tests {
 
     #[test]
     fn theme_directories_keep_application_context_and_skip_unrelated_artwork() {
-        let (dirs, parents) = theme_metadata("[Icon Theme]\nDirectories=custom/apps,custom/status,legacy\nScaledDirectories=custom/hires\nInherits=parent,hicolor\n[custom/apps]\nContext=Applications\n[custom/status]\nContext=Status\n[custom/hires]\nContext=Applications\n");
-        assert_eq!(dirs, vec!["custom/apps", "legacy", "custom/hires"]);
+        let (dirs, parents) = theme_metadata("[Icon Theme]\nDirectories=custom/apps,custom/status,legacy,custom/categories\nScaledDirectories=custom/hires\nInherits=parent,hicolor\n[custom/apps]\nContext=Applications\n[custom/status]\nContext=Status\n[custom/categories]\nContext=Categories\n[custom/hires]\nContext=Applications\n");
+        let named = |context| {
+            dirs.iter()
+                .filter(|(_, c)| *c == context)
+                .map(|(name, _)| name.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            named(DirContext::Applications),
+            vec!["custom/apps", "legacy", "custom/hires"]
+        );
+        assert_eq!(named(DirContext::Categories), vec!["custom/categories"]);
+        assert_eq!(named(DirContext::Other), vec!["custom/status"]);
         assert_eq!(parents, vec!["parent", "hicolor"]);
+    }
+
+    #[test]
+    fn missing_app_icons_fall_back_to_category_then_symbolic_artwork() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        let theme = root.join("Theme");
+        for dir in ["48x48/apps", "48x48/categories", "scalable/status"] {
+            fs::create_dir_all(theme.join(dir)).unwrap();
+        }
+        fs::write(
+            theme.join("index.theme"),
+            "[Icon Theme]\nDirectories=48x48/apps,48x48/categories,scalable/status\n[48x48/apps]\nContext=Applications\n[48x48/categories]\nContext=Categories\n[scalable/status]\nContext=Status\n",
+        )
+        .unwrap();
+        let symbolic = theme.join("scalable/status/scope-test-network-symbolic.svg");
+        fs::write(&symbolic, "<svg/>").unwrap();
+        // A full-colour status image is unrelated artwork, never an app icon.
+        fs::write(
+            theme.join("scalable/status/scope-test-network.svg"),
+            "<svg/>",
+        )
+        .unwrap();
+        fs::write(
+            theme.join("scalable/status/scope-test-locale-symbolic.png"),
+            "png",
+        )
+        .unwrap();
+        let config = || IconResolver::with_config(vec![root.into()], Some("Theme".into()));
+        assert_eq!(
+            config().resolve("scope-test-network"),
+            Some(symbolic.clone())
+        );
+        assert!(is_symbolic(&symbolic));
+        assert_eq!(config().resolve("scope-test-locale"), None);
+
+        let category = theme.join("48x48/categories/scope-test-network.png");
+        fs::write(&category, "png").unwrap();
+        assert_eq!(
+            config().resolve("scope-test-network"),
+            Some(category.clone())
+        );
+        assert!(!is_symbolic(&category));
+
+        let app = theme.join("48x48/apps/scope-test-network.png");
+        fs::write(&app, "png").unwrap();
+        assert_eq!(config().resolve("scope-test-network"), Some(app));
+    }
+
+    #[test]
+    fn private_app_icons_win_over_theme_fallbacks() {
+        let temp = tempfile::tempdir().unwrap();
+        let theme = temp.path().join("icons/hicolor/scalable/status");
+        fs::create_dir_all(&theme).unwrap();
+        fs::write(theme.join("scope-test-editor-symbolic.svg"), "<svg/>").unwrap();
+        let executable = temp.path().join("opt/editor/bin/editor");
+        let private = temp
+            .path()
+            .join("opt/editor/share/pixmaps/scope-test-editor.png");
+        fs::create_dir_all(executable.parent().unwrap()).unwrap();
+        fs::create_dir_all(private.parent().unwrap()).unwrap();
+        fs::write(&executable, "bin").unwrap();
+        fs::write(&private, "png").unwrap();
+        fs::write(
+            temp.path().join("icons/hicolor/index.theme"),
+            "[Icon Theme]\nDirectories=scalable/status\n[scalable/status]\nContext=Status\n",
+        )
+        .unwrap();
+        let mut resolver = IconResolver::with_config(vec![temp.path().join("icons")], None);
+        assert_eq!(
+            resolver.resolve_for_app("scope-test-editor", Some(&executable)),
+            Some(private)
+        );
+        assert_eq!(
+            resolver.resolve_for_app("scope-test-editor", None),
+            Some(theme.join("scope-test-editor-symbolic.svg"))
+        );
     }
 
     #[test]

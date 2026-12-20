@@ -87,7 +87,7 @@ fn merge_scopes(
 }
 
 async fn list_scope(scope: InstallScope) -> Result<Vec<InstalledPackage>> {
-    let columns = "application,name,version,origin,size,description";
+    let columns = "application,name,version,branch,origin,size,description";
     let scope_arg = scope_flag(scope);
     let output = capture_stdout(
         "flatpak",
@@ -97,36 +97,44 @@ async fn list_scope(scope: InstallScope) -> Result<Vec<InstalledPackage>> {
     .await
     .context(format!("flatpak list {scope_arg}"))?;
 
-    let mut packages = Vec::new();
-    for line in output.lines() {
-        let mut fields = line.split('\t');
-        let (Some(app_id), Some(display_name), Some(version)) =
-            (fields.next(), fields.next(), fields.next())
-        else {
-            continue;
-        };
-        let origin = fields.next().unwrap_or("");
-        let size_str = fields.next().unwrap_or("0");
-        let description = fields.next().unwrap_or("");
+    Ok(output
+        .lines()
+        .filter_map(|line| parse_list_line(line, scope))
+        .collect())
+}
 
-        let mut pkg = InstalledPackage::new_scoped(PackageSource::Flatpak, app_id, scope);
-        pkg.name = display_name.to_string();
-        pkg.display_name = Some(pkg.name.clone());
-        pkg.version = version.to_string();
-        pkg.size_bytes = parse_size(size_str);
-        if !description.is_empty() {
-            pkg.description = Some(description.to_string());
-        }
-        if !origin.is_empty() {
-            if let Some(d) = &mut pkg.description {
-                use std::fmt::Write as _;
-                let _ = write!(d, "  (remote: {origin})");
-            }
-        }
-        pkg.app_kind = AppKind::Gui;
-        packages.push(pkg);
+fn parse_list_line(line: &str, scope: InstallScope) -> Option<InstalledPackage> {
+    let mut fields = line.split('\t');
+    let (Some(app_id), Some(display_name), Some(version)) =
+        (fields.next(), fields.next(), fields.next())
+    else {
+        return None;
+    };
+    let branch = fields.next().unwrap_or("");
+    let origin = fields.next().unwrap_or("");
+    let size_str = fields.next().unwrap_or("0");
+    let description = fields.next().unwrap_or("");
+
+    let mut pkg = InstalledPackage::new_scoped(PackageSource::Flatpak, app_id, scope);
+    pkg.name = display_name.to_string();
+    pkg.display_name = Some(pkg.name.clone());
+    pkg.version = version.to_string();
+    // Display only: apps that publish no version still name their branch (e.g. "alpha").
+    if version.is_empty() && !branch.is_empty() {
+        pkg.display_version = Some(branch.to_string());
     }
-    Ok(packages)
+    pkg.size_bytes = parse_size(size_str);
+    if !description.is_empty() {
+        pkg.description = Some(description.to_string());
+    }
+    if !origin.is_empty() {
+        if let Some(d) = &mut pkg.description {
+            use std::fmt::Write as _;
+            let _ = write!(d, "  (remote: {origin})");
+        }
+    }
+    pkg.app_kind = AppKind::Gui;
+    Some(pkg)
 }
 
 async fn available_updates(scope: InstallScope) -> Result<HashMap<String, Option<String>>> {
@@ -253,6 +261,29 @@ mod tests {
             InstalledPackage::new_scoped(PackageSource::Flatpak, "org.example.App", scope);
         package.update_note = Some("Checking for updates...".into());
         package
+    }
+
+    #[test]
+    fn versionless_apps_display_their_branch_without_changing_the_raw_version() {
+        let leaf = parse_list_line(
+            "io.github.leaf\tLeaf\t\talpha\tflathub\t3.1 MB\tNotes",
+            InstallScope::User,
+        )
+        .unwrap();
+        assert_eq!(leaf.version, "");
+        assert_eq!(leaf.version_label(), "alpha");
+        assert_eq!(leaf.key, "flatpak:user:io.github.leaf");
+        assert_eq!(
+            leaf.description.as_deref(),
+            Some("Notes  (remote: flathub)")
+        );
+        let zen = parse_list_line(
+            "app.zen\tZen\t1.26b\tstable\tflathub\t1 MB\t",
+            InstallScope::System,
+        )
+        .unwrap();
+        assert_eq!(zen.version_label(), "1.26b");
+        assert_eq!(zen.display_version, None);
     }
 
     #[test]

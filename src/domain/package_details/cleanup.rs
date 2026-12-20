@@ -5,25 +5,23 @@ use crate::domain::app_data::{CleanupEffect, CleanupPlan};
 
 pub(super) fn merge(details: &mut PackageDetails, plan: &CleanupPlan) {
     if !plan.items.is_empty() {
-        for item in &mut details.items {
-            if item.label == "User data" && item.location.is_none() {
-                item.label = "Other user data".into();
-                item.size = Measurement::descriptive(
-                    super::MeasurementStatus::Unattributed,
-                    "Other locations are unknown",
-                );
-            }
-        }
+        // Discovered data rows replace the source's generic "User data" placeholder.
+        details
+            .items
+            .retain(|item| item.label != "User data" || item.location.is_some());
     }
     for item in &plan.items {
         if item.effect == CleanupEffect::Included {
             continue;
         }
         let location = item.location_label();
-        let existing = details
-            .items
-            .iter()
-            .position(|row| row.location.as_deref() == Some(&location));
+        let existing = details.items.iter().position(|row| {
+            if item.path.as_os_str().is_empty() {
+                row.location.is_none() && row.label == item.label
+            } else {
+                row.location.as_deref() == Some(&location)
+            }
+        });
         if existing.is_some_and(|index| details.items[index].effect == DetailEffect::Removed) {
             continue;
         }
@@ -40,7 +38,8 @@ pub(super) fn merge(details: &mut PackageDetails, plan: &CleanupPlan) {
         }
         let row = DetailItem {
             label: item.label.clone(),
-            location: Some(location),
+            // Records without a path (saved Flatpak permissions) have only a label.
+            location: (!item.path.as_os_str().is_empty()).then_some(location),
             effect: if item.selectable() {
                 DetailEffect::Review
             } else {
@@ -107,6 +106,30 @@ mod tests {
         assert_eq!(details.removal_size().bytes, None);
     }
     #[test]
+    fn discovered_data_replaces_the_generic_user_data_placeholder() {
+        let placeholder = DetailItem {
+            label: "User data".into(),
+            location: None,
+            effect: DetailEffect::Informational,
+            size: Measurement::unknown("This launcher does not identify app-created files"),
+        };
+        let mut details = PackageDetails {
+            items: vec![placeholder],
+            warnings: vec![],
+        };
+        merge(&mut details, &CleanupPlan::default());
+        assert_eq!(details.items.len(), 1);
+        let mut plan = CleanupPlan::default();
+        plan.items.push(data("/home/u/.config/App"));
+        merge(&mut details, &plan);
+        assert_eq!(details.items.len(), 1);
+        assert_eq!(
+            details.items[0].location.as_deref(),
+            Some("/home/u/.config/App")
+        );
+    }
+
+    #[test]
     fn native_parent_and_duplicate_paths_never_double_count_data() {
         let mut details = PackageDetails {
             items: vec![native("/home/u/snap/app", DetailEffect::Removed)],
@@ -137,5 +160,11 @@ mod tests {
         merge(&mut details, &plan);
         assert_eq!(details.review_size().bytes, Some(200));
         assert!(details.review_size().complete);
+        let permissions = details
+            .items
+            .iter()
+            .find(|item| item.label == "Saved Flatpak permissions")
+            .unwrap();
+        assert_eq!(permissions.location, None);
     }
 }

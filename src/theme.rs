@@ -7,6 +7,8 @@ pub const FONT_FAMILY: &str = "Work Sans";
 pub const DETAIL_LABEL_WIDTH: f32 = 144.;
 pub const DETAIL_ROW_PADDING: f32 = 9.;
 pub const DETAIL_ROW_GAP: f32 = 16.;
+/// Fits the longest one-line size label ("Included above") at 12px Medium.
+pub const DETAIL_SIZE_WIDTH: f32 = 104.;
 
 pub fn source_color(source: PackageSource) -> Hsla {
     match source {
