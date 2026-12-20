@@ -12,7 +12,7 @@ use gpui_kit::{
 };
 
 use crate::backend::{self, OpKind, OpMsg, ScanUpdate};
-use crate::domain::operations::{OperationPlan, OperationStage, PlanStore};
+use crate::domain::operations::{OperationPlan, OperationResult, OperationStage, PlanStore};
 use crate::domain::package::InstalledPackage;
 use crate::theme::{self, text, text_faint};
 
@@ -68,8 +68,9 @@ pub struct ScopeApp {
     pub(super) package_details: super::package_detail_state::PackageDetailState,
     pub(super) open_select: Option<OpenSelect>,
     pub(super) dialog: Option<Dialog>,
-    operation: OperationController,
-    gate_generation: u64,
+    pub(super) operation: OperationController,
+    pub(super) update_queue: Option<super::update_all::UpdateQueue>,
+    pub(super) gate_generation: u64,
     _gate_observer: Subscription,
     pub(super) operation_status: Option<OperationStatus>,
     pub(super) plans: PlanStore,
@@ -111,6 +112,7 @@ impl ScopeApp {
             open_select: None,
             dialog: None,
             operation: OperationController::default(),
+            update_queue: None,
             gate_generation: OperationGate::generation(cx),
             _gate_observer: cx.observe_global::<OperationGate>(|this, cx| {
                 let generation = OperationGate::generation(cx);
@@ -397,71 +399,83 @@ impl ScopeApp {
             requires_auth: plan.requires_auth,
             stage: OperationStage::Verifying,
             elapsed: 0,
+            queue: None,
         });
         cx.notify();
 
-        let (tx, mut rx) = mpsc::unbounded::<OpMsg>();
-        backend::spawn_apply(
-            self.plans.clone(),
+        self.stream_apply(
+            request,
             plan.plan_id.clone(),
             selected_cleanup,
-            tx,
+            cx,
+            move |this, result, cx| {
+                let result = match result {
+                    Some(result) => this.operation.finish_apply(request, result),
+                    None => this.operation.fail_apply(request),
+                };
+                let Some(result) = result else {
+                    return;
+                };
+                this.operation_status = Some(OperationStatus::Done { kind, pkg, result });
+                this.gate_generation = OperationGate::finish_apply(cx);
+                cx.notify();
+                this.start_scan(cx);
+            },
         );
+        self.tick_elapsed(request, cx);
+    }
 
+    /// Applies one stored plan and follows its stages in the footer.
+    /// `on_done` runs once, with `None` when the stream closed without a result.
+    pub(super) fn stream_apply(
+        &mut self,
+        request: u64,
+        plan_id: String,
+        selected_cleanup: Vec<String>,
+        cx: &mut Context<Self>,
+        on_done: impl FnOnce(&mut Self, Option<OperationResult>, &mut Context<Self>) + 'static,
+    ) {
+        let (tx, mut rx) = mpsc::unbounded::<OpMsg>();
+        backend::spawn_apply(self.plans.clone(), plan_id, selected_cleanup, tx);
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_this, cx| {
+            let mut on_done = Some(on_done);
             while let Some(message) = rx.next().await {
-                entity
-                    .update(cx, |this, cx| {
-                        if !this.operation.accepts_apply(request) {
-                            return;
-                        }
-                        match message {
-                            OpMsg::Stage(stage) => {
+                match message {
+                    OpMsg::Stage(stage) => {
+                        entity
+                            .update(cx, |this, cx| {
+                                if !this.operation.accepts_apply(request) {
+                                    return;
+                                }
                                 if let Some(OperationStatus::Running { stage: current, .. }) =
                                     &mut this.operation_status
                                 {
                                     *current = stage;
                                 }
                                 cx.notify();
-                            }
-                            OpMsg::Log(_) | OpMsg::Progress { .. } => {}
-                            OpMsg::Done(result) => {
-                                let Some(result) = this.operation.finish_apply(request, result)
-                                else {
-                                    return;
-                                };
-                                this.operation_status = Some(OperationStatus::Done {
-                                    kind,
-                                    pkg: pkg.clone(),
-                                    result,
-                                });
-                                this.gate_generation = OperationGate::finish_apply(cx);
-                                cx.notify();
-                                this.start_scan(cx);
-                            }
+                            })
+                            .ok();
+                    }
+                    OpMsg::Log(_) | OpMsg::Progress { .. } => {}
+                    OpMsg::Done(result) => {
+                        if let Some(done) = on_done.take() {
+                            entity
+                                .update(cx, |this, cx| done(this, Some(result), cx))
+                                .ok();
                         }
-                    })
-                    .ok();
+                    }
+                }
             }
-            entity
-                .update(cx, |this, cx| {
-                    let Some(result) = this.operation.fail_apply(request) else {
-                        return;
-                    };
-                    this.operation_status = Some(OperationStatus::Done {
-                        kind,
-                        pkg: pkg.clone(),
-                        result,
-                    });
-                    this.gate_generation = OperationGate::finish_apply(cx);
-                    cx.notify();
-                    this.start_scan(cx);
-                })
-                .ok();
+            if let Some(done) = on_done.take() {
+                entity.update(cx, |this, cx| done(this, None, cx)).ok();
+            }
         })
         .detach();
+    }
 
+    /// Counts seconds in the running footer until `request` stops applying.
+    pub(super) fn tick_elapsed(&self, request: u64, cx: &mut Context<Self>) {
         let entity = cx.entity().downgrade();
         cx.spawn(async move |_this, cx| loop {
             cx.background_executor().timer(Duration::from_secs(1)).await;
