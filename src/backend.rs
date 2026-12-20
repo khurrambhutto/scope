@@ -28,7 +28,10 @@ pub struct Scan {
 fn runtime() -> &'static tokio::runtime::Runtime {
     static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
     RUNTIME.get_or_init(|| {
-        tokio::runtime::Builder::new_current_thread()
+        // Scan, preview and apply threads each block_on this runtime; worker
+        // threads keep their spawned process I/O moving independently.
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
             .enable_all()
             .build()
             .expect("failed to build Tokio runtime")
@@ -150,6 +153,10 @@ pub enum OpKind {
 pub enum OpMsg {
     Stage(OperationStage),
     Log(String),
+    Progress {
+        label: String,
+        fraction: Option<f32>,
+    },
     Done(OperationResult),
 }
 
@@ -353,18 +360,33 @@ pub fn spawn_apply(
             let on_line = move |line: &str| {
                 let _ = line_tx.unbounded_send(OpMsg::Log(line.to_string()));
             };
+            let progress_tx = tx.clone();
+            let on_progress = move |label: &str, fraction: Option<f32>| {
+                let _ = progress_tx.unbounded_send(OpMsg::Progress {
+                    label: label.to_string(),
+                    fraction,
+                });
+            };
 
             let result = match (&plan.operation, &plan.target) {
                 (Operation::Uninstall, _) => uninstall::apply(&plan, &on_line).await,
                 (Operation::Update, _) => update::apply(&plan, &on_line).await,
                 (Operation::Install, OperationTarget::DebInstall { .. }) => {
-                    match crate::domain::operations::deb_install::apply(&plan, &on_line).await {
+                    match crate::domain::operations::deb_install::apply(
+                        &plan,
+                        &on_line,
+                        &on_progress,
+                    )
+                    .await
+                    {
                         Ok(result) => result,
                         Err(error) => OperationResult::failed(format!("Install failed: {error}")),
                     }
                 }
                 (Operation::Install, OperationTarget::AppImageInstall { plan: install }) => {
-                    match crate::domain::appimage::install::apply(install, &on_line).await {
+                    match crate::domain::appimage::install::apply(install, &on_line, &on_progress)
+                        .await
+                    {
                         Ok(message) => OperationResult {
                             cleanup: Vec::new(),
                             warnings: Vec::new(),
@@ -382,6 +404,20 @@ pub fn spawn_apply(
             };
             let _ = tx.unbounded_send(OpMsg::Done(result));
         });
+    });
+}
+
+/// Finds the app-menu launcher a finished install added.
+pub fn spawn_find_installed_launcher(plan: OperationPlan, tx: oneshot::Sender<Option<PathBuf>>) {
+    std::thread::spawn(move || {
+        let _ = tx.send(block_on(crate::domain::install_launch::find(&plan)));
+    });
+}
+
+/// Opens an installed app through its launcher, only after an explicit click.
+pub fn spawn_launch(launcher: PathBuf, tx: oneshot::Sender<Result<(), String>>) {
+    std::thread::spawn(move || {
+        let _ = tx.send(block_on(crate::domain::install_launch::launch(&launcher)));
     });
 }
 

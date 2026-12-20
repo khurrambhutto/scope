@@ -48,7 +48,7 @@ Uninstall previews show app files, app data, and anything kept or unverified in 
 
 APT uninstall, including apps installed from `.deb` files, purges the package and its package configuration without autoremove. APT, Snap and Flatpak removal is checked before selected app-data cleanup starts. Flatpak profiles and saved permissions have separate choices. Snap recovery snapshots remain; normal Snap removal may create a new snapshot.
 
-To install a downloaded `.deb` or AppImage, choose **Open With → Scope** and review the installation preview. AppImages are added to your app menu and stored in `~/AppImages`.
+To install a downloaded `.deb` or AppImage, choose **Open With → Scope**. A small installer window shows the app, then installs it with live progress; the full app list does not open or scan. When it finishes, **Open app** starts the new app and **Open Scope** opens the list. AppImages are added to your app menu and stored in `~/AppImages`.
 
 ## Supported sources
 

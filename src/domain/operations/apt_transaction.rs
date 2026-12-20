@@ -52,6 +52,55 @@ pub async fn simulate(operation: Operation, package_id: &str) -> anyhow::Result<
     parse_actions(&output.stdout, operation, package_id, alias)
 }
 
+/// Explains a failed `apt-get -s` run. APT prints the readable unmet
+/// dependency block on stdout; stderr may hold only a solver dump.
+pub fn simulation_failure(stdout: &str, stderr: &str) -> String {
+    let missing = unavailable_dependencies(stdout);
+    if let Some((last, rest)) = missing.split_last() {
+        return if rest.is_empty() {
+            format!("Needs {last}, which isn't available from your software sources.")
+        } else {
+            format!(
+                "Needs {} and {last}, which aren't available from your software sources.",
+                rest.join(", ")
+            )
+        };
+    }
+    if let Some(line) = stdout
+        .lines()
+        .chain(stderr.lines())
+        .map(str::trim)
+        .find(|line| line.contains("Depends: ") && line.contains(" but "))
+    {
+        return format!("APT cannot install this package's dependencies: {line}");
+    }
+    let detail = crate::domain::system::preferred_line(stderr)
+        .or_else(|| crate::domain::system::preferred_line(stdout))
+        .unwrap_or("no details");
+    format!("APT could not plan this installation: {detail}")
+}
+
+/// Dependencies APT reports as not installable, up to three.
+fn unavailable_dependencies(stdout: &str) -> Vec<String> {
+    let mut missing: Vec<String> = Vec::new();
+    for line in stdout.lines() {
+        let Some((_, rest)) = line.split_once("Depends: ") else {
+            continue;
+        };
+        let Some(dependency) = rest.trim().strip_suffix("but it is not installable") else {
+            continue;
+        };
+        let dependency = dependency.trim();
+        if !dependency.is_empty() && !missing.iter().any(|known| known == dependency) {
+            missing.push(dependency.to_owned());
+        }
+        if missing.len() == 3 {
+            break;
+        }
+    }
+    missing
+}
+
 pub fn parse(
     stdout: &str,
     operation: Operation,
@@ -336,5 +385,40 @@ mod tests {
         )
         .unwrap();
         assert_ne!(first.fingerprint, second.fingerprint);
+    }
+    #[test]
+    fn simulation_failure_names_unavailable_dependencies_from_stdout() {
+        let stdout = "Reading package lists...\nSome packages could not be installed.\nThe following packages have unmet dependencies:\n demo : Depends: libfoo1 (>= 2.0) but it is not installable\n        PreDepends: libbar but it is not installable\n        Depends: libfoo1 (>= 2.0) but it is not installable\n";
+        let stderr = "E: Unable to correct problems, you have held broken packages.\n";
+        assert_eq!(
+            simulation_failure(stdout, stderr),
+            "Needs libfoo1 (>= 2.0) and libbar, which aren't available from your software sources."
+        );
+        let apt3 = "Unsatisfied dependencies:\n demo : Depends: libbaz but it is not installable\n";
+        assert_eq!(
+            simulation_failure(apt3, "Error: Unable to satisfy dependencies. Reached two conflicting assignments:\n   1. demo:amd64=1.0 is selected for install\n"),
+            "Needs libbaz, which isn't available from your software sources."
+        );
+    }
+
+    #[test]
+    fn simulation_failure_lists_at_most_three_dependencies() {
+        let stdout = " demo : Depends: a but it is not installable\n Depends: b but it is not installable\n Depends: c but it is not installable\n Depends: d but it is not installable\n";
+        assert_eq!(
+            simulation_failure(stdout, ""),
+            "Needs a, b and c, which aren't available from your software sources."
+        );
+    }
+
+    #[test]
+    fn simulation_failure_falls_back_to_other_conflicts_and_errors() {
+        assert_eq!(
+            simulation_failure(" demo : Depends: helper (>= 2) but 1.0 is to be installed\n", ""),
+            "APT cannot install this package's dependencies: demo : Depends: helper (>= 2) but 1.0 is to be installed"
+        );
+        assert_eq!(
+            simulation_failure("", "N: notice\nE: Invalid archive signature\n"),
+            "APT could not plan this installation: E: Invalid archive signature"
+        );
     }
 }

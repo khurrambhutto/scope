@@ -6,12 +6,45 @@ use anyhow::{bail, Context, Result};
 const MAX_SECTIONS: u64 = 512;
 const MAX_UPDATE_INFO: u64 = 8 * 1024;
 const MAX_SHSTRTAB: u64 = 64 * 1024;
+const PT_INTERP: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RuntimeInfo {
     pub payload_offset: u64,
     pub update_info: Option<String>,
     pub architecture: &'static str,
+    /// The runtime asks for a program interpreter (`PT_INTERP`), so it is
+    /// dynamically linked and may load libfuse.so.2. The static type 2
+    /// runtime has none and mounts through `fusermount3`/`fusermount`.
+    pub dynamic: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PayloadFormat {
+    SquashFs,
+    DwarFs,
+    Unknown,
+}
+
+/// Identifies the filesystem image that follows the runtime.
+pub fn payload_format(path: &Path, offset: u64) -> Result<PayloadFormat> {
+    let mut file = std::fs::File::open(path)?;
+    file.seek(SeekFrom::Start(offset))?;
+    let mut magic = [0u8; 6];
+    let mut read = 0;
+    while read < magic.len() {
+        match file.read(&mut magic[read..])? {
+            0 => break,
+            n => read += n,
+        }
+    }
+    Ok(if magic[..read].starts_with(b"hsqs") {
+        PayloadFormat::SquashFs
+    } else if magic[..read].starts_with(b"DWARFS") {
+        PayloadFormat::DwarFs
+    } else {
+        PayloadFormat::Unknown
+    })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,6 +135,34 @@ pub fn inspect(path: &Path) -> Result<RuntimeInfo> {
         },
     };
     let machine = header.u16(&ident[18..20]);
+    let (phoff, phentsize, phnum) = if header.is_64 {
+        (
+            header.u64(&ident[32..40]),
+            u64::from(header.u16(&ident[54..56])),
+            u64::from(header.u16(&ident[56..58])),
+        )
+    } else {
+        (
+            u64::from(header.u32(&ident[28..32])),
+            u64::from(header.u16(&ident[42..44])),
+            u64::from(header.u16(&ident[44..46])),
+        )
+    };
+    let dynamic = phnum > 0
+        && phnum <= MAX_SECTIONS
+        && phentsize >= 4
+        && read_range(
+            &mut file,
+            file_len,
+            phoff,
+            phentsize * phnum,
+            phentsize * MAX_SECTIONS,
+        )
+        .is_ok_and(|table| {
+            table
+                .chunks_exact(phentsize as usize)
+                .any(|entry| header.u32(&entry[0..4]) == PT_INTERP)
+        });
     let (shoff, shentsize, shnum, shstrndx) = if header.is_64 {
         (
             header.u64(&ident[40..48]),
@@ -179,6 +240,7 @@ pub fn inspect(path: &Path) -> Result<RuntimeInfo> {
             0x28 => "armhf",
             _ => "unknown",
         },
+        dynamic,
     })
 }
 
@@ -263,7 +325,44 @@ mod tests {
         );
         assert_eq!(&bytes[info.payload_offset as usize..], b"hsqs");
         assert_eq!(info.architecture, "x86_64");
+        assert!(!info.dynamic, "the fixture has no program interpreter");
         assert_eq!(appimage_type(&path), Some(AppImageType::Two));
+    }
+
+    #[test]
+    fn identifies_squashfs_and_dwarfs_payloads() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.AppImage");
+        for (payload, format) in [
+            (&b"hsqs\0\0"[..], PayloadFormat::SquashFs),
+            (&b"DWARFS\x02"[..], PayloadFormat::DwarFs),
+            (&b"PK\x03\x04"[..], PayloadFormat::Unknown),
+            (&b""[..], PayloadFormat::Unknown),
+        ] {
+            std::fs::write(&path, test_appimage("", payload)).unwrap();
+            let offset = inspect(&path).map(|i| i.payload_offset).unwrap_or(0);
+            if payload.is_empty() {
+                continue;
+            }
+            assert_eq!(payload_format(&path, offset).unwrap(), format);
+        }
+    }
+
+    #[test]
+    fn a_program_interpreter_marks_a_dynamic_runtime() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("app.AppImage");
+        let mut bytes = test_appimage("", b"hsqs");
+        // One program header (PT_INTERP) placed after the payload.
+        let phoff = bytes.len() as u64;
+        bytes[32..40].copy_from_slice(&phoff.to_le_bytes());
+        bytes[54..56].copy_from_slice(&56u16.to_le_bytes());
+        bytes[56..58].copy_from_slice(&1u16.to_le_bytes());
+        let mut header = vec![0u8; 56];
+        header[0..4].copy_from_slice(&PT_INTERP.to_le_bytes());
+        bytes.extend(header);
+        std::fs::write(&path, bytes).unwrap();
+        assert!(inspect(&path).unwrap().dynamic);
     }
 
     #[test]

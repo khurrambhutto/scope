@@ -387,3 +387,29 @@ pub(super) fn progress_bar(id: &'static str) -> impl IntoElement {
                 ),
         )
 }
+
+/// Progress bar for operations that report how far they are; without a
+/// fraction it falls back to the indeterminate sweep.
+pub(super) fn progress_value(id: &'static str, fraction: Option<f32>) -> AnyElement {
+    let Some(fraction) = fraction else {
+        return progress_bar(id).into_any_element();
+    };
+    div()
+        .w_full()
+        .h(px(4.))
+        .relative()
+        .overflow_hidden()
+        .rounded_full()
+        .bg(theme::border())
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .h_full()
+                .w(relative(fraction.clamp(0.02, 1.)))
+                .rounded_full()
+                .bg(theme::accent()),
+        )
+        .into_any_element()
+}

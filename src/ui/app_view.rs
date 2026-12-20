@@ -23,6 +23,7 @@ use super::disk::{self, DiskState};
 use super::filters::{OpenSelect, SourceFilter, ViewMode};
 use super::operation_controller::OperationController;
 use super::operation_footer::{operation_footer, OperationStatus};
+use super::operation_gate::OperationGate;
 use super::package_list_model::PackageListModel;
 use super::resize_zones::resize_zones;
 use super::row::row_element;
@@ -68,7 +69,8 @@ pub struct ScopeApp {
     pub(super) open_select: Option<OpenSelect>,
     pub(super) dialog: Option<Dialog>,
     operation: OperationController,
-    pending_install: Option<std::path::PathBuf>,
+    gate_generation: u64,
+    _gate_observer: Subscription,
     pub(super) operation_status: Option<OperationStatus>,
     pub(super) plans: PlanStore,
     pub(super) updater: UpdaterUi,
@@ -109,7 +111,17 @@ impl ScopeApp {
             open_select: None,
             dialog: None,
             operation: OperationController::default(),
-            pending_install: None,
+            gate_generation: OperationGate::generation(cx),
+            _gate_observer: cx.observe_global::<OperationGate>(|this, cx| {
+                let generation = OperationGate::generation(cx);
+                if generation != this.gate_generation {
+                    this.gate_generation = generation;
+                    if !this.refreshing {
+                        this.start_scan(cx);
+                    }
+                }
+                cx.notify();
+            }),
             operation_status: None,
             plans: PlanStore::default(),
             updater: UpdaterUi::default(),
@@ -125,6 +137,10 @@ impl ScopeApp {
         app.start_scan(cx);
         app.check_updater(cx);
         app
+    }
+
+    pub fn is_applying(&self) -> bool {
+        self.operation.is_applying()
     }
 
     pub fn focus_search(&mut self, window: &mut Window, cx: &mut App) {
@@ -266,13 +282,7 @@ impl ScopeApp {
                         this.dialog = Some(match result {
                             Ok(Ok(plan)) => Dialog::Confirm {
                                 kind,
-                                pkg: if kind == OpKind::Install {
-                                    let mut pkg = pkg;
-                                    pkg.display_name = Some(plan.display_name.clone());
-                                    pkg
-                                } else {
-                                    pkg
-                                },
+                                pkg,
                                 selected_cleanup: plan.cleanup.default_selection(),
                                 plan: Box::new(plan),
                             },
@@ -289,16 +299,6 @@ impl ScopeApp {
                 .ok();
         })
         .detach();
-    }
-
-    pub fn open_package(&mut self, path: std::path::PathBuf, cx: &mut Context<Self>) {
-        if self.operation.is_applying() {
-            self.pending_install = Some(path);
-            return;
-        }
-        self.settings_open = false;
-        self.open_op(OpKind::Install, backend::opened_package(&path), cx);
-        cx.notify();
     }
 
     pub(super) fn open_op_by_key(&mut self, kind: OpKind, key: &str, cx: &mut Context<Self>) {
@@ -383,9 +383,13 @@ impl ScopeApp {
         let selected_cleanup = selected_cleanup.clone();
         let pkg = pkg.clone();
         let plan = plan.clone();
+        if OperationGate::busy(cx) {
+            return;
+        }
         let Some(request) = self.operation.begin_apply(&plan.plan_id, self.updater_busy) else {
             return;
         };
+        OperationGate::begin_apply(cx);
         self.dialog = None;
         self.operation_status = Some(OperationStatus::Running {
             kind,
@@ -421,7 +425,7 @@ impl ScopeApp {
                                 }
                                 cx.notify();
                             }
-                            OpMsg::Log(_line) => {}
+                            OpMsg::Log(_) | OpMsg::Progress { .. } => {}
                             OpMsg::Done(result) => {
                                 let Some(result) = this.operation.finish_apply(request, result)
                                 else {
@@ -432,11 +436,9 @@ impl ScopeApp {
                                     pkg: pkg.clone(),
                                     result,
                                 });
+                                this.gate_generation = OperationGate::finish_apply(cx);
                                 cx.notify();
                                 this.start_scan(cx);
-                                if let Some(path) = this.pending_install.take() {
-                                    this.open_package(path, cx);
-                                }
                             }
                         }
                     })
@@ -452,11 +454,9 @@ impl ScopeApp {
                         pkg: pkg.clone(),
                         result,
                     });
+                    this.gate_generation = OperationGate::finish_apply(cx);
                     cx.notify();
                     this.start_scan(cx);
-                    if let Some(path) = this.pending_install.take() {
-                        this.open_package(path, cx);
-                    }
                 })
                 .ok();
         })
@@ -562,13 +562,14 @@ impl ScopeApp {
     }
 
     pub(super) fn start_update(&mut self, cx: &mut Context<Self>) {
-        if !self.operation.can_start_updater(self.updater_busy) {
+        if !self.operation.can_start_updater(self.updater_busy) || OperationGate::busy(cx) {
             return;
         }
         let Some(check) = self.updater.begin_install() else {
             return;
         };
         self.updater_busy = true;
+        OperationGate::set_updater_busy(true, cx);
         cx.notify();
         let (tx, mut rx) = mpsc::unbounded::<OpMsg>();
         backend::spawn_updater_install(check, tx);
@@ -577,7 +578,7 @@ impl ScopeApp {
             while let Some(message) = rx.next().await {
                 entity
                     .update(cx, |this, cx| match message {
-                        OpMsg::Stage(_) => {
+                        OpMsg::Stage(_) | OpMsg::Progress { .. } => {
                             cx.notify();
                         }
                         OpMsg::Log(line) => {
@@ -586,6 +587,7 @@ impl ScopeApp {
                         }
                         OpMsg::Done(result) => {
                             this.updater_busy = false;
+                            OperationGate::set_updater_busy(false, cx);
                             this.updater.finish(result);
                             cx.notify();
                         }
@@ -595,6 +597,7 @@ impl ScopeApp {
             entity
                 .update(cx, |this, cx| {
                     this.updater_busy = false;
+                    OperationGate::set_updater_busy(false, cx);
                     if this.updater.fail_install_stream() {
                         cx.notify();
                     }
@@ -672,7 +675,8 @@ impl ScopeApp {
                             super::row::RowState {
                                 selected: expanded,
                                 view_mode: this.view_mode,
-                                operation_busy: this.operation.is_applying(),
+                                operation_busy: this.operation.is_applying()
+                                    || OperationGate::busy(cx),
                                 index,
                                 hover: !this.smooth_scroll.is_scrolling(),
                                 package_details: this.package_details.get(pkg),
@@ -808,6 +812,7 @@ impl Render for ScopeApp {
                 self.view_navigation(cx),
                 corner_radius,
                 act(&entity, |this, cx| this.open_settings(cx)),
+                !self.operation.is_applying(),
             ))
             .when(!disk_view, |this| this.child(self.filters(cx)))
             .children(banner_children)

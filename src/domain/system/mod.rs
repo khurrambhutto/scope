@@ -1,3 +1,4 @@
+mod failure;
 mod package_lock;
 pub mod trash;
 
@@ -8,6 +9,8 @@ use std::time::Duration;
 
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
+
+pub use failure::preferred_line;
 
 use crate::domain::operations::AuthMethod;
 use crate::domain::operations::OperationResult;
@@ -355,6 +358,10 @@ where
     }
 }
 
+/// Consumes a streamed output line before it reaches `on_line`. Returns true
+/// when the line was handled (for example, a machine-readable status line).
+pub type LineFilter<'a> = &'a (dyn Fn(&str) -> bool + Send + Sync);
+
 pub async fn run_elevated(
     program: &str,
     args: &[&str],
@@ -362,19 +369,69 @@ pub async fn run_elevated(
     timeout: Duration,
     on_line: &(dyn Fn(&str) + Send + Sync),
 ) -> OperationResult {
+    run_elevated_filtered(program, args, auth, timeout, on_line, &|_| false).await
+}
+
+/// Like [`run_elevated`], but lets `filter` consume lines first. Consumed
+/// lines are neither streamed nor logged and do not count against the
+/// streamed-line limit.
+pub async fn run_elevated_filtered(
+    program: &str,
+    args: &[&str],
+    auth: AuthMethod,
+    timeout: Duration,
+    on_line: &(dyn Fn(&str) + Send + Sync),
+    filter: LineFilter<'_>,
+) -> OperationResult {
     let (cmd, display_program, _) = elevated_command(program, args, auth);
-    run_prepared(cmd, &display_program, args, timeout, on_line).await
+    let elevated = matches!(auth, AuthMethod::Pkexec);
+    run_command(
+        cmd,
+        &display_program,
+        args,
+        timeout,
+        on_line,
+        filter,
+        elevated,
+    )
+    .await
 }
 
 pub async fn run_prepared(
-    mut cmd: Command,
+    cmd: Command,
     display_program: &str,
     args: &[&str],
     timeout: Duration,
     on_line: &(dyn Fn(&str) + Send + Sync),
 ) -> OperationResult {
+    run_command(
+        cmd,
+        display_program,
+        args,
+        timeout,
+        on_line,
+        &|_| false,
+        false,
+    )
+    .await
+}
+
+/// Runs a command, streaming its output lines. Unprivileged commands are
+/// stopped with their process group on timeout. Scope cannot signal an
+/// elevated (root) process, so on timeout its output keeps draining in a
+/// detached task until it exits: closing the pipes would let APT or dpkg die
+/// of SIGPIPE in the middle of unpacking.
+async fn run_command(
+    mut cmd: Command,
+    display_program: &str,
+    args: &[&str],
+    timeout: Duration,
+    on_line: &(dyn Fn(&str) + Send + Sync),
+    filter: LineFilter<'_>,
+    elevated: bool,
+) -> OperationResult {
     cmd.process_group(0);
-    cmd.kill_on_drop(true)
+    cmd.kill_on_drop(!elevated)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
@@ -428,6 +485,9 @@ pub async fn run_prepared(
                 maybe = rx.recv(), if !readers_done => {
                     match maybe {
                         Some((is_stderr, line)) => {
+                            if filter(&line) {
+                                continue;
+                            }
                             if streamed_lines < MAX_STREAM_LINES {
                                 on_line(&line);
                                 streamed_lines += 1;
@@ -453,17 +513,6 @@ pub async fn run_prepared(
     };
 
     let timed_out = tokio::time::timeout(timeout, drain).await.is_err();
-    if timed_out {
-        kill_process_group(process_group).await;
-        for reader in readers {
-            reader.abort();
-        }
-        let _ = child.kill().await;
-    }
-    if status.is_none() {
-        status = Some(child.wait().await);
-    }
-
     let elapsed = started.elapsed();
     let logs_suffix = format!(
         "\n[scope] ran: {} {:?} ({}ms)",
@@ -471,33 +520,46 @@ pub async fn run_prepared(
         args,
         elapsed.as_millis()
     );
-    let logs = format!("--- stdout ---\n{stdout_log}--- stderr ---\n{stderr_log}{logs_suffix}");
 
     if timed_out {
+        let message = if elevated {
+            keep_draining(rx, child, status.is_some());
+            format!(
+                "Operation timed out after {timeout:?}. It may still be running; wait for it to finish before trying again."
+            )
+        } else {
+            kill_process_group(process_group).await;
+            for reader in readers {
+                reader.abort();
+            }
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            format!("Operation timed out after {timeout:?}.")
+        };
         return OperationResult {
             cleanup: Vec::new(),
             success: false,
-            message: format!("Operation timed out after {timeout:?}."),
-            logs: format!("timed out after {timeout:?}{logs_suffix}"),
+            message,
+            logs: format!(
+                "timed out after {timeout:?}\n--- stdout ---\n{stdout_log}--- stderr ---\n{stderr_log}{logs_suffix}"
+            ),
             exit_code: None,
             warnings: Vec::new(),
         };
     }
+    if status.is_none() {
+        status = Some(child.wait().await);
+    }
 
+    let logs = format!("--- stdout ---\n{stdout_log}--- stderr ---\n{stderr_log}{logs_suffix}");
     match status {
         Some(Ok(out)) => {
             let success = out.success();
             let exit_code = out.code();
             let message = if success {
                 "Operation completed successfully.".to_string()
-            } else if let Some(message) = package_lock::lock_message(&stderr_log) {
-                message
             } else {
-                let first_err = stderr_log
-                    .lines()
-                    .find(|l| !l.trim().is_empty())
-                    .unwrap_or("command failed");
-                format!("Operation failed (exit {exit_code:?}): {first_err}")
+                failure::summary(exit_code, &stderr_log, elevated)
             };
             OperationResult {
                 cleanup: Vec::new(),
@@ -525,6 +587,21 @@ pub async fn run_prepared(
             warnings: Vec::new(),
         },
     }
+}
+
+/// Keeps reading a timed-out elevated command's output until EOF and reaps
+/// it, without signalling it.
+fn keep_draining(
+    mut rx: tokio::sync::mpsc::Receiver<(bool, String)>,
+    mut child: tokio::process::Child,
+    exited: bool,
+) {
+    tokio::spawn(async move {
+        while rx.recv().await.is_some() {}
+        if !exited {
+            let _ = child.wait().await;
+        }
+    });
 }
 
 #[cfg(test)]
@@ -732,6 +809,98 @@ mod tests {
         assert!(
             !marker.exists(),
             "A descendant outlived the operation timeout"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn elevated_timeout_keeps_draining_output_until_the_command_exits() {
+        let directory = tempfile::tempdir().unwrap();
+        let marker = directory.path().join("finished");
+        let mut command = Command::new("sh");
+        command
+            .args(["-c", "sleep 0.3; seq 1 200000; touch \"$1\"", "scope-test"])
+            .arg(&marker);
+        let result = run_command(
+            command,
+            "fixture",
+            &[],
+            Duration::from_millis(100),
+            &|_| {},
+            &|_| false,
+            true,
+        )
+        .await;
+        assert!(!result.success);
+        assert!(
+            result.message.contains("may still be running"),
+            "{}",
+            result.message
+        );
+        for _ in 0..50 {
+            if marker.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(
+            marker.exists(),
+            "A timed-out elevated command must not be stopped or lose its output pipes"
+        );
+    }
+
+    #[tokio::test]
+    async fn filtered_lines_are_neither_streamed_nor_logged() {
+        let seen = Mutex::new(Vec::new());
+        let consumed = Mutex::new(Vec::new());
+        let sink = |line: &str| seen.lock().unwrap().push(line.to_string());
+        let filter = |line: &str| {
+            let status = line.starts_with("pmstatus:");
+            if status {
+                consumed.lock().unwrap().push(line.to_string());
+            }
+            status
+        };
+        let out = run_elevated_filtered(
+            "printf",
+            &["pmstatus:demo:10:Installing demo\\nplain\\n"],
+            AuthMethod::None,
+            Duration::from_secs(5),
+            &sink,
+            &filter,
+        )
+        .await;
+        assert!(out.success, "{}", out.message);
+        assert_eq!(
+            consumed.into_inner().unwrap(),
+            ["pmstatus:demo:10:Installing demo"]
+        );
+        let seen = seen.into_inner().unwrap();
+        assert!(seen.iter().any(|line| line == "plain"));
+        assert!(!seen.iter().any(|line| line.starts_with("pmstatus")));
+        assert!(
+            out.logs.contains("--- stdout ---\nplain\n--- stderr ---"),
+            "{}",
+            out.logs
+        );
+    }
+
+    #[tokio::test]
+    async fn unprivileged_failures_summarize_the_preferred_error_line() {
+        let out = run_elevated(
+            "sh",
+            &[
+                "-c",
+                "echo 'N: notice' >&2; echo 'E: real problem' >&2; exit 100",
+            ],
+            AuthMethod::None,
+            Duration::from_secs(5),
+            &|_| {},
+        )
+        .await;
+        assert!(!out.success);
+        assert_eq!(
+            out.message,
+            "Operation failed (exit Some(100)): E: real problem"
         );
     }
 }

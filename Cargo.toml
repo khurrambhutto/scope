@@ -19,7 +19,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
 thiserror = "2"
-tokio = { version = "1", features = ["process", "fs", "rt", "time", "macros", "sync", "io-util"] }
+tokio = { version = "1", features = ["process", "fs", "rt", "rt-multi-thread", "time", "macros", "sync", "io-util"] }
 walkdir = "2"
 rustix = { version = "1", features = ["fs"] }
 rayon = "1"
@@ -69,3 +69,9 @@ gpui-kit-assets = { opt-level = 3 }
 rustybuzz = { opt-level = 3 }
 taffy = { opt-level = 3 }
 ttf-parser = { opt-level = 3 }
+# AppImage installs and update checks hash files of several hundred MB.
+sha1 = { opt-level = 3 }
+sha2 = { opt-level = 3 }
+digest = { opt-level = 3 }
+block-buffer = { opt-level = 3 }
+cpufeatures = { opt-level = 3 }

@@ -1,4 +1,6 @@
+pub mod apt_progress;
 pub mod apt_transaction;
+mod deb_archive;
 pub mod deb_install;
 pub mod probe;
 pub mod uninstall;
