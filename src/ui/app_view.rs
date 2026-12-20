@@ -680,6 +680,7 @@ impl ScopeApp {
                                 index,
                                 hover: !this.smooth_scroll.is_scrolling(),
                                 package_details: this.package_details.get(pkg),
+                                measured_size: this.package_details.measured_size(pkg),
                             },
                         ));
                         if expanded {

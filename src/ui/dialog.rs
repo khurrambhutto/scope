@@ -224,6 +224,20 @@ pub(super) fn modal_close(entity: &WeakEntity<ScopeApp>) -> Button {
         .on_click(act(entity, |this, cx| this.close_dialog(cx)))
 }
 
+/// The installed version as the row shows it, or "Unknown" when the source reports none.
+fn confirmation_version(pkg: &InstalledPackage, plan: &OperationPlan) -> String {
+    let label = if plan.current_version == pkg.version {
+        pkg.version_label()
+    } else {
+        plan.current_version.as_str()
+    };
+    if label.is_empty() || label.eq_ignore_ascii_case("unknown") {
+        "Unknown".into()
+    } else {
+        label.into()
+    }
+}
+
 fn confirm_body(
     entity: &WeakEntity<ScopeApp>,
     kind: OpKind,
@@ -257,24 +271,10 @@ fn confirm_body(
     }
     match kind {
         OpKind::Uninstall | OpKind::Install => {
-            rows.push((
-                "Version",
-                if plan.current_version.is_empty() {
-                    "—".to_string()
-                } else {
-                    plan.current_version.clone()
-                },
-            ));
+            rows.push(("Version", confirmation_version(pkg, plan)));
         }
         OpKind::Update => {
-            rows.push((
-                "Current version",
-                if plan.current_version.is_empty() {
-                    "—".to_string()
-                } else {
-                    plan.current_version.clone()
-                },
-            ));
+            rows.push(("Current version", confirmation_version(pkg, plan)));
             rows.push((
                 "Target version",
                 if plan.target_version.is_empty() {
