@@ -290,9 +290,15 @@ fn unexpected_stderr(stderr: &str) -> String {
 }
 
 fn is_snapd_warning_notice(line: &str) -> bool {
-    let Some(rest) = line.strip_prefix("WARNING: There ") else { return false };
-    let Some((verb, rest)) = rest.split_once(' ') else { return false };
-    let Some((count, rest)) = rest.split_once(' ') else { return false };
+    let Some(rest) = line.strip_prefix("WARNING: There ") else {
+        return false;
+    };
+    let Some((verb, rest)) = rest.split_once(' ') else {
+        return false;
+    };
+    let Some((count, rest)) = rest.split_once(' ') else {
+        return false;
+    };
     let plural = match rest {
         "new warning. See 'snap warnings'." => false,
         "new warnings. See 'snap warnings'." => true,
@@ -540,14 +546,22 @@ mod tests {
 
     #[test]
     fn snapd_pending_warning_notice_is_not_an_ownership_failure() {
-        assert!(unexpected_stderr("WARNING: There is 1 new warning. See 'snap warnings'.\n").is_empty());
-        assert!(unexpected_stderr("  WARNING: There are 12 new warnings. See 'snap warnings'.").is_empty());
+        assert!(
+            unexpected_stderr("WARNING: There is 1 new warning. See 'snap warnings'.\n").is_empty()
+        );
+        assert!(
+            unexpected_stderr("  WARNING: There are 12 new warnings. See 'snap warnings'.")
+                .is_empty()
+        );
     }
 
     #[test]
     fn other_error_output_still_fails_ownership_enumeration() {
         let mixed = "WARNING: There is 1 new warning. See 'snap warnings'.\nerror: cannot communicate with server";
-        assert_eq!(unexpected_stderr(mixed), "error: cannot communicate with server");
+        assert_eq!(
+            unexpected_stderr(mixed),
+            "error: cannot communicate with server"
+        );
         for line in [
             "WARNING: There are 1 new warnings. See 'snap warnings'.",
             "WARNING: There is 2 new warning. See 'snap warnings'.",
