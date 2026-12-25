@@ -173,14 +173,11 @@ pub async fn preview(pkg: &InstalledPackage) -> CleanupPlan {
         let _permit = permit;
         let mut plan = discovery::build(&package, &roots, &claims);
         let reviews_data = plan.items.iter().any(CleanupItem::selectable) || package.extracted_installation.is_some();
-        // Scope runs `snap remove` without `--terminate`, so a running snap is
-        // disclosed even without data choices. Native removal is never blocked;
-        // only selected data cleanup waits for the app to close.
-        if !reviews_data && package.source == PackageSource::Snap {
-            if processes::assess(&package, &plan.executables, &roots).running {
-                plan.disclosures.push(SNAP_RUNNING.into());
+        if !reviews_data {
+            if let Some(message) = running_notice(&package, &plan.executables, &roots) {
+                plan.disclosures.push(message.into());
             }
-        } else if reviews_data {
+        } else {
             let inspected = processes::assess(&package, &plan.executables, &roots);
             if inspected.running {
                 plan.disclosures.push(if package.extracted_installation.is_some() {
@@ -220,6 +217,25 @@ pub async fn preview(pkg: &InstalledPackage) -> CleanupPlan {
         warnings: vec!["App-data discovery stopped; coverage is unknown.".into()],
         ..Default::default()
     })
+}
+
+// Without cleanup choices only a known running app matters. Metadata gaps
+// cannot affect native removal and need no acknowledgement.
+fn running_notice(
+    package: &InstalledPackage,
+    executables: &[PathBuf],
+    roots: &Roots,
+) -> Option<&'static str> {
+    let message = match package.source {
+        PackageSource::Snap => SNAP_RUNNING,
+        PackageSource::AppImage if package.appimage_installation.is_some() => {
+            "This AppImage is still running."
+        }
+        _ => return None,
+    };
+    processes::assess(package, executables, roots)
+        .running
+        .then_some(message)
 }
 
 pub fn preflight(plan: &CleanupPlan, selected: &[String]) -> Result<()> {
@@ -391,11 +407,7 @@ where
                     format!("Permission cleanup failed: {error}"),
                 ),
             }
-        } else if item
-            .identity
-            .as_ref()
-            .is_none_or(|old| identity::verify(&item.path, roots).as_ref().ok() != Some(old))
-        {
+        } else if !identity_matches(item, roots).await {
             outcome(
                 item,
                 CleanupStatus::Changed,
@@ -450,4 +462,17 @@ fn outcome(item: &CleanupItem, status: CleanupStatus, message: String) -> Cleanu
         status,
         message,
     }
+}
+
+async fn identity_matches(item: &CleanupItem, roots: &Roots) -> bool {
+    let Some(expected) = item.identity.clone() else {
+        return false;
+    };
+    let path = item.path.clone();
+    let roots = roots.clone();
+    tokio::task::spawn_blocking(move || {
+        identity::verify(&path, &roots).is_ok_and(|actual| actual == expected)
+    })
+    .await
+    .unwrap_or(false)
 }

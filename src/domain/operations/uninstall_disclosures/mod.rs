@@ -3,6 +3,7 @@
 //! leaves with the snap, and shell startup lines that still run the removed
 //! commands. They are informational and never block or change the plan.
 
+mod autostart;
 mod shell_hooks;
 mod system_services;
 
@@ -42,11 +43,17 @@ pub(super) async fn collect(pkg: &InstalledPackage, snap: Option<&SnapDetails>) 
             home: home.clone(),
         };
         let commands = commands(&pkg, &home, apt_files.as_deref());
-        lines.extend(shell_hooks::disclosures(
-            &files,
+        let search = search_dirs(&home);
+        lines.extend(shell_hooks::disclosures(&files, &commands, &search));
+        if autostart::remains(
+            &files.config,
+            &pkg,
             &commands,
-            &search_dirs(&home),
-        ));
+            &search,
+            apt_files.as_deref(),
+        ) {
+            lines.push("A startup entry for this app will remain.".into());
+        }
         lines
     })
     .await

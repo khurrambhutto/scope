@@ -174,7 +174,11 @@ pub(super) fn build(pkg: &InstalledPackage, roots: &Roots, claims: &Claims) -> C
                     .push(item(candidate, CleanupEffect::Unknown, None, None));
             }
             Ok(_) => {
-                let proof = identity::verify(&candidate.path, roots);
+                let proof = identity::verify_for_preview(
+                    &candidate.path,
+                    roots,
+                    Duration::from_secs(15).saturating_sub(started.elapsed()),
+                );
                 let reason = if !claims.complete {
                     Some("Installation ownership enumeration is incomplete; retained.".into())
                 } else {

@@ -12,6 +12,7 @@ use super::{
 };
 
 const UNINSTALL_TIMEOUT: Duration = Duration::from_secs(180);
+const APT_UNINSTALL_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 pub async fn preview(pkg: &InstalledPackage) -> Result<OperationPlan> {
     if pkg.source == PackageSource::JetBrainsToolbox {
@@ -349,7 +350,7 @@ async fn apply_native(
                 "apt-get",
                 &apt_transaction::uninstall_args(package_id),
                 AuthMethod::Pkexec,
-                UNINSTALL_TIMEOUT,
+                APT_UNINSTALL_TIMEOUT,
                 on_line,
             )
             .await
@@ -440,7 +441,7 @@ mod tests {
         assert_eq!(auth, AuthMethod::Pkexec);
         assert_eq!(
             steps[0].command_summary,
-            "pkexec env DEBIAN_FRONTEND=noninteractive apt-get -o APT::Get::AutomaticRemove=false purge -y -- gimp"
+            "pkexec env DEBIAN_FRONTEND=noninteractive apt-get -o APT::Get::AutomaticRemove=false -o DPkg::Lock::Timeout=300 purge -y -- gimp"
         );
         assert!(steps[0]
             .description

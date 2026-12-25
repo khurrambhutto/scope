@@ -1,4 +1,4 @@
-use std::os::unix::fs::MetadataExt as _;
+use std::os::unix::fs::{FileTypeExt as _, MetadataExt as _};
 use std::path::{Component, Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -42,9 +42,28 @@ pub(super) struct FileIdentity {
     directory: bool,
 }
 
-const MAX_ENTRIES: usize = 100_000;
+const MAX_ENTRIES: usize = 500_000;
+const WALK_LIMIT: Duration = Duration::from_secs(8);
 
 pub(super) fn verify(path: &Path, roots: &Roots) -> Result<FileIdentity> {
+    verify_with_limits(path, roots, MAX_ENTRIES, WALK_LIMIT)
+}
+
+pub(super) fn verify_for_preview(
+    path: &Path,
+    roots: &Roots,
+    remaining: Duration,
+) -> Result<FileIdentity> {
+    verify_with_limits(path, roots, MAX_ENTRIES, remaining.min(WALK_LIMIT))
+}
+
+pub(super) fn verify_with_limits(
+    path: &Path,
+    roots: &Roots,
+    max_entries: usize,
+    limit: Duration,
+) -> Result<FileIdentity> {
+    let started = Instant::now();
     if !path.is_absolute()
         || !path.starts_with(&roots.home)
         || path == roots.home
@@ -87,15 +106,12 @@ pub(super) fn verify(path: &Path, roots: &Roots) -> Result<FileIdentity> {
         ancestor = parent.parent();
     }
     if metadata.is_dir() {
-        // Browser profiles under ~/.var/app commonly hold 25k+ entries; the
-        // time bound, not the count, keeps this walk short.
-        let started = Instant::now();
         for (count, entry) in walkdir::WalkDir::new(path)
             .follow_links(false)
             .into_iter()
             .enumerate()
         {
-            if count > MAX_ENTRIES || started.elapsed() > Duration::from_secs(2) {
+            if count > max_entries || started.elapsed() >= limit {
                 bail!("Directory ownership inspection is incomplete");
             }
             let entry = entry?;
@@ -103,7 +119,12 @@ pub(super) fn verify(path: &Path, roots: &Roots) -> Result<FileIdentity> {
             if m.dev() != home.dev() || m.uid() != home.uid() {
                 bail!("Directory contains a mount or files owned by another user");
             }
-            if !(m.is_dir() || m.is_file() || m.is_symlink()) {
+            if !(m.is_dir()
+                || m.is_file()
+                || m.is_symlink()
+                || m.file_type().is_socket()
+                || m.file_type().is_fifo())
+            {
                 bail!("Directory contains a special file");
             }
         }

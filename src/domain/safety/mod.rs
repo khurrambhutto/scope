@@ -1,3 +1,5 @@
+pub(crate) mod login_shell;
+
 use crate::domain::package::PackageSource;
 
 #[derive(Debug, Clone, serde::Serialize)]

@@ -73,7 +73,7 @@ pub(super) fn disclosures(files: &Files, commands: &[PathBuf], search: &[PathBuf
     found
 }
 
-fn command_names(commands: &[PathBuf], search: &[PathBuf]) -> Vec<String> {
+pub(super) fn command_names(commands: &[PathBuf], search: &[PathBuf]) -> Vec<String> {
     let own: Vec<PathBuf> = commands
         .iter()
         .flat_map(|path| [path.clone(), canonical(path)])

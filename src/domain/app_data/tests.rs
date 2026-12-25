@@ -812,3 +812,56 @@ fn anydesk_home_folder_is_offered_but_never_preselected() {
     assert_eq!(plan.items[0].effect, CleanupEffect::Trash);
     assert!(defaults(&plan).is_empty());
 }
+
+#[test]
+fn sockets_and_fifos_are_only_allowed_inside_profiles() {
+    let f = Fixture::new(PackageSource::Apt, "paperling");
+    let profile = f.profile();
+    let socket = profile.join("qtsingleapp");
+    let fifo = profile.join("pipe");
+    drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
+    rustix::fs::mkfifoat(rustix::fs::CWD, &fifo, rustix::fs::Mode::RUSR).unwrap();
+    identity::verify(&profile, &f.roots).unwrap();
+    for path in [socket, fifo] {
+        assert!(identity::verify(&path, &f.roots).is_err());
+    }
+}
+
+#[test]
+fn ownership_walk_stops_at_either_limit() {
+    use std::time::Duration;
+    let f = Fixture::new(PackageSource::Apt, "paperling");
+    let profile = f.profile();
+    std::fs::write(profile.join("entry"), "").unwrap();
+    assert!(identity::verify_with_limits(&profile, &f.roots, 0, Duration::MAX).is_err());
+    assert!(identity::verify_for_preview(&profile, &f.roots, Duration::ZERO).is_err());
+}
+
+#[test]
+fn managed_appimage_without_choices_only_discloses_a_running_app() {
+    let mut f = Fixture::new(PackageSource::AppImage, "demo");
+    let path = f.roots.home.join("AppImages/demo.AppImage");
+    f.pkg.appimage_installation = Some(Box::new(crate::domain::appimage::AppImageInstallation {
+        path: path.clone(),
+        launcher: f.roots.home.join("demo.desktop"),
+        launchers: vec![],
+        icons: vec![],
+        size: 1,
+        modified_ns: 1,
+        update_info: None,
+        update: None,
+    }));
+    let process = f.roots.processes.join("123");
+    std::fs::create_dir(&process).unwrap();
+    std::fs::write(
+        process.join("stat"),
+        format!("123 (fixture) {} 42", vec!["0"; 19].join(" ")),
+    )
+    .unwrap();
+    assert_eq!(running_notice(&f.pkg, &[], &f.roots), None);
+    std::os::unix::fs::symlink(path, process.join("exe")).unwrap();
+    assert_eq!(
+        running_notice(&f.pkg, &[], &f.roots),
+        Some("This AppImage is still running.")
+    );
+}
