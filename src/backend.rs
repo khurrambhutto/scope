@@ -11,8 +11,8 @@ mod scan_cache;
 
 use crate::domain::disk_usage::{self, ScanOptions, ScanProgress};
 use crate::domain::operations::{
-    uninstall, update, Operation, OperationPlan, OperationResult, OperationStage, OperationTarget,
-    PlanStore,
+    now_ms, uninstall, update, Operation, OperationPlan, OperationResult, OperationStage,
+    OperationTarget, PlanStore,
 };
 use crate::domain::package::InstalledPackage;
 use crate::domain::scanner::{scan_all_with_inventory, ScanAvailability};
@@ -28,7 +28,10 @@ pub struct Scan {
 fn runtime() -> &'static tokio::runtime::Runtime {
     static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
     RUNTIME.get_or_init(|| {
-        tokio::runtime::Builder::new_current_thread()
+        // Scan, preview and apply threads each block_on this runtime; worker
+        // threads keep their spawned process I/O moving independently.
+        tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
             .enable_all()
             .build()
             .expect("failed to build Tokio runtime")
@@ -39,40 +42,34 @@ fn block_on<F: Future>(future: F) -> F::Output {
     runtime().block_on(future)
 }
 
-pub struct ScanUpdate {
-    pub scan: Scan,
-    pub complete: bool,
+pub enum ScanUpdate {
+    Inventory(Arc<Scan>),
+    Complete(Arc<Scan>),
+    Failed(String),
 }
 
 pub fn spawn_scan(load_cache: bool, tx: mpsc::UnboundedSender<ScanUpdate>) {
     std::thread::spawn(move || {
         if load_cache {
             if let Some(scan) = read_cache() {
-                let _ = tx.unbounded_send(ScanUpdate {
-                    scan,
-                    complete: false,
-                });
+                let _ = tx.unbounded_send(ScanUpdate::Inventory(Arc::new(scan)));
             }
         }
-        let (packages, availability) =
-            block_on(scan_all_with_inventory(|(packages, availability)| {
-                let _ = tx.unbounded_send(ScanUpdate {
-                    scan: Scan {
-                        packages,
-                        availability,
-                        scanned_at_ms: now_ms(),
-                    },
-                    complete: false,
-                });
-            }));
-        let _ = tx.unbounded_send(ScanUpdate {
-            scan: Scan {
+        let snapshot = |(packages, availability)| {
+            Arc::new(Scan {
                 packages,
                 availability,
                 scanned_at_ms: now_ms(),
-            },
-            complete: true,
-        });
+            })
+        };
+        let result = block_on(scan_all_with_inventory(|inventory| {
+            let _ = tx.unbounded_send(ScanUpdate::Inventory(snapshot(inventory)));
+        }));
+        let update = match result {
+            Ok(checked) => ScanUpdate::Complete(snapshot(checked)),
+            Err(error) => ScanUpdate::Failed(format!("Scan failed: {error}")),
+        };
+        let _ = tx.unbounded_send(update);
     });
 }
 
@@ -82,7 +79,10 @@ pub fn spawn_open_jetbrains_toolbox(tx: oneshot::Sender<Result<(), String>>) {
     });
 }
 
-pub fn spawn_disk_scan(cancel: Arc<AtomicBool>, tx: mpsc::UnboundedSender<ScanProgress>) {
+pub fn spawn_disk_scan(
+    cancel: Arc<AtomicBool>,
+    tx: tokio::sync::watch::Sender<Option<ScanProgress>>,
+) {
     let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
         return;
     };
@@ -94,8 +94,10 @@ pub fn spawn_disk_scan(cancel: Arc<AtomicBool>, tx: mpsc::UnboundedSender<ScanPr
             snapshot_interval: Duration::from_millis(150),
             threads: None,
         };
-        disk_usage::scan(&options, &cancel, move |progress| {
-            let _ = tx.unbounded_send(progress);
+        disk_usage::scan(&options, &cancel, |progress| {
+            if tx.send(Some(progress)).is_err() {
+                cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
         });
     });
 }
@@ -112,18 +114,11 @@ pub fn spawn_open_folder(path: PathBuf) {
     });
 }
 
-fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
-}
-
 pub fn read_cache() -> Option<Scan> {
     scan_cache::read()
 }
 
-pub fn cache_scan(scan: Scan) {
+pub fn cache_scan(scan: Arc<Scan>) {
     scan_cache::store(scan);
 }
 
@@ -158,18 +153,11 @@ pub enum OpKind {
 pub enum OpMsg {
     Stage(OperationStage),
     Log(String),
+    Progress {
+        label: String,
+        fraction: Option<f32>,
+    },
     Done(OperationResult),
-}
-
-fn failed(message: impl Into<String>) -> OperationResult {
-    OperationResult {
-        cleanup: Vec::new(),
-        warnings: Vec::new(),
-        success: false,
-        message: message.into(),
-        logs: String::new(),
-        exit_code: None,
-    }
 }
 
 pub fn spawn_preview(
@@ -255,7 +243,7 @@ async fn install_preview(pkg: &InstalledPackage) -> anyhow::Result<OperationPlan
         protected: false,
         protection_reason: None,
         steps: install_steps(&install),
-        created_at_ms: crate::domain::operations::now_ms(),
+        created_at_ms: now_ms(),
         transaction_fingerprint: None,
         snap_details: None,
         cleanup: Default::default(),
@@ -299,7 +287,7 @@ pub fn spawn_apply(
     std::thread::spawn(move || {
         block_on(async move {
             let Some(mut plan) = plans.take(&plan_id) else {
-                let _ = tx.unbounded_send(OpMsg::Done(failed(
+                let _ = tx.unbounded_send(OpMsg::Done(OperationResult::failed(
                     "Stale or unknown plan. Please preview again.",
                 )));
                 return;
@@ -307,7 +295,7 @@ pub fn spawn_apply(
             if let Err(error) =
                 crate::domain::app_data::validate_selection(&plan.cleanup, &selected_cleanup)
             {
-                let _ = tx.unbounded_send(OpMsg::Done(failed(error.to_string())));
+                let _ = tx.unbounded_send(OpMsg::Done(OperationResult::failed(error.to_string())));
                 return;
             }
             plan.cleanup.items.iter_mut().for_each(|item| {
@@ -329,20 +317,20 @@ pub fn spawn_apply(
                 {
                     Some(Ok(fingerprint)) => fingerprint,
                     Some(Err(error)) => {
-                        let _ = tx.unbounded_send(OpMsg::Done(failed(format!(
+                        let _ = tx.unbounded_send(OpMsg::Done(OperationResult::failed(format!(
                             "Could not check the {source} changes again: {error}"
                         ))));
                         return;
                     }
                     None => {
-                        let _ = tx.unbounded_send(OpMsg::Done(failed(
+                        let _ = tx.unbounded_send(OpMsg::Done(OperationResult::failed(
                             "This plan can't be checked again. Preview it again.",
                         )));
                         return;
                     }
                 };
                 if fingerprint != expected {
-                    let _ = tx.unbounded_send(OpMsg::Done(failed(format!(
+                    let _ = tx.unbounded_send(OpMsg::Done(OperationResult::failed(format!(
                         "The {source} changes are different from the preview. Preview it again."
                     ))));
                     return;
@@ -351,7 +339,7 @@ pub fn spawn_apply(
             let probed = match crate::domain::operations::probe::probe_target(&plan).await {
                 Ok(probed) => probed,
                 Err(e) => {
-                    let _ = tx.unbounded_send(OpMsg::Done(failed(format!(
+                    let _ = tx.unbounded_send(OpMsg::Done(OperationResult::failed(format!(
                         "Could not verify package state before continuing: {e}"
                     ))));
                     return;
@@ -370,7 +358,7 @@ pub fn spawn_apply(
                 },
             };
             if let Err(e) = revalidation {
-                let _ = tx.unbounded_send(OpMsg::Done(failed(e.to_string())));
+                let _ = tx.unbounded_send(OpMsg::Done(OperationResult::failed(e.to_string())));
                 return;
             }
 
@@ -379,18 +367,33 @@ pub fn spawn_apply(
             let on_line = move |line: &str| {
                 let _ = line_tx.unbounded_send(OpMsg::Log(line.to_string()));
             };
+            let progress_tx = tx.clone();
+            let on_progress = move |label: &str, fraction: Option<f32>| {
+                let _ = progress_tx.unbounded_send(OpMsg::Progress {
+                    label: label.to_string(),
+                    fraction,
+                });
+            };
 
             let result = match (&plan.operation, &plan.target) {
                 (Operation::Uninstall, _) => uninstall::apply(&plan, &on_line).await,
                 (Operation::Update, _) => update::apply(&plan, &on_line).await,
                 (Operation::Install, OperationTarget::DebInstall { .. }) => {
-                    match crate::domain::operations::deb_install::apply(&plan, &on_line).await {
+                    match crate::domain::operations::deb_install::apply(
+                        &plan,
+                        &on_line,
+                        &on_progress,
+                    )
+                    .await
+                    {
                         Ok(result) => result,
-                        Err(error) => failed(format!("Install failed: {error}")),
+                        Err(error) => OperationResult::failed(format!("Install failed: {error}")),
                     }
                 }
                 (Operation::Install, OperationTarget::AppImageInstall { plan: install }) => {
-                    match crate::domain::appimage::install::apply(install, &on_line).await {
+                    match crate::domain::appimage::install::apply(install, &on_line, &on_progress)
+                        .await
+                    {
                         Ok(message) => OperationResult {
                             cleanup: Vec::new(),
                             warnings: Vec::new(),
@@ -399,15 +402,29 @@ pub fn spawn_apply(
                             logs: String::new(),
                             exit_code: Some(0),
                         },
-                        Err(error) => failed(format!("Install failed: {error}")),
+                        Err(error) => OperationResult::failed(format!("Install failed: {error}")),
                     }
                 }
-                (Operation::Install, _) => {
-                    failed("Only AppImage and Debian package files can be installed.")
-                }
+                (Operation::Install, _) => OperationResult::failed(
+                    "Only AppImage and Debian package files can be installed.",
+                ),
             };
             let _ = tx.unbounded_send(OpMsg::Done(result));
         });
+    });
+}
+
+/// Finds the app-menu launcher a finished install added.
+pub fn spawn_find_installed_launcher(plan: OperationPlan, tx: oneshot::Sender<Option<PathBuf>>) {
+    std::thread::spawn(move || {
+        let _ = tx.send(block_on(crate::domain::install_launch::find(&plan)));
+    });
+}
+
+/// Opens an installed app through its launcher, only after an explicit click.
+pub fn spawn_launch(launcher: PathBuf, tx: oneshot::Sender<Result<(), String>>) {
+    std::thread::spawn(move || {
+        let _ = tx.send(block_on(crate::domain::install_launch::launch(&launcher)));
     });
 }
 
@@ -447,7 +464,7 @@ pub fn spawn_updater_install(
             let artifact = match crate::domain::updater::download_verified(&check, &on_line).await {
                 Ok(artifact) => artifact,
                 Err(e) => {
-                    let _ = tx.unbounded_send(OpMsg::Done(failed(format!(
+                    let _ = tx.unbounded_send(OpMsg::Done(OperationResult::failed(format!(
                         "Update verification failed: {e}"
                     ))));
                     return;

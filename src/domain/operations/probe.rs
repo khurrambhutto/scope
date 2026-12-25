@@ -3,7 +3,7 @@ use std::time::Duration;
 use anyhow::Result;
 
 use crate::domain::package::{InstallScope, PackageSource};
-use crate::domain::system::capture_output;
+use crate::domain::system::{capture_output, capture_output_env};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProbedPackage {
@@ -58,7 +58,7 @@ pub async fn probe_target(plan: &super::OperationPlan) -> Result<ProbedPackage> 
         crate::domain::appimage::operations::verify(installation)?;
         Ok(ProbedPackage::installed(Some(plan.current_version.clone())))
     } else if let super::OperationTarget::DebInstall { plan: install } = &plan.target {
-        super::deb_install::revalidate(install).await?;
+        super::deb_install::revalidate(&plan.plan_id, install).await?;
         Ok(ProbedPackage::installed(None))
     } else if let super::OperationTarget::AppImageInstall { plan: install } = &plan.target {
         crate::domain::appimage::install::revalidate(install)?;
@@ -120,33 +120,45 @@ async fn probe_dnf(name: &str) -> Result<ProbedPackage> {
 }
 
 async fn probe_apt(pkg: &str) -> Result<ProbedPackage> {
-    let out = capture_output(
+    let Some(version) = dpkg_version(pkg).await? else {
+        return Ok(ProbedPackage::absent());
+    };
+    let mut probed = ProbedPackage::installed(Some(version));
+    probed.has_update = apt_has_update(pkg).await;
+    Ok(probed)
+}
+
+/// Returns the installed version recorded by dpkg, or `None` when `pkg` is
+/// not installed. Unlike [`probe_package`], it never consults `apt-cache`.
+pub async fn dpkg_version(pkg: &str) -> Result<Option<String>> {
+    let out = capture_output_env(
         "dpkg-query",
-        &["-W", "-f=${Status}\t${Version}", pkg],
+        &["-W", "-f=${Status}\t${Version}\n", "--", pkg],
+        &[("LC_ALL", "C")],
         PROBE_TIMEOUT,
     )
     .await?;
     if !out.success {
         if is_dpkg_not_found(&out.stderr) {
-            return Ok(ProbedPackage::absent());
+            return Ok(None);
         }
         anyhow::bail!("dpkg-query failed: {}", out.stderr.trim());
     }
     let Some((status, version)) = parse_dpkg_query(&out.stdout) else {
         anyhow::bail!("unexpected dpkg-query output: {}", out.stdout.trim());
     };
-    if !dpkg_status_installed(&status) {
-        return Ok(ProbedPackage::absent());
-    }
-    let mut probed = ProbedPackage::installed(Some(version));
-    probed.has_update = apt_has_update(pkg).await;
-    Ok(probed)
+    Ok(dpkg_status_installed(&status).then_some(version))
 }
 
 async fn apt_has_update(pkg: &str) -> Option<bool> {
-    let out = capture_output("apt-cache", &["policy", pkg], PROBE_TIMEOUT)
-        .await
-        .ok()?;
+    let out = capture_output_env(
+        "apt-cache",
+        &["policy", pkg],
+        &[("LC_ALL", "C")],
+        PROBE_TIMEOUT,
+    )
+    .await
+    .ok()?;
     if !out.success {
         return None;
     }
@@ -206,7 +218,11 @@ async fn probe_appimage(path: &str) -> Result<ProbedPackage> {
 }
 
 fn parse_dpkg_query(stdout: &str) -> Option<(String, String)> {
-    let line = stdout.lines().next()?.trim();
+    let mut lines = stdout.lines();
+    let line = lines.next()?.trim();
+    if lines.next().is_some() {
+        return None;
+    }
     let (status, version) = line.split_once('\t')?;
     Some((status.trim().to_string(), version.trim().to_string()))
 }
@@ -266,6 +282,14 @@ mod tests {
         assert_eq!(
             parse_dpkg_query("install ok installed\t1.2.3-4"),
             Some(("install ok installed".into(), "1.2.3-4".into()))
+        );
+    }
+
+    #[test]
+    fn dpkg_probe_rejects_ambiguous_architectures() {
+        assert_eq!(
+            parse_dpkg_query("install ok installed\t1\ninstall ok installed\t2\n"),
+            None
         );
     }
 

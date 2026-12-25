@@ -6,13 +6,7 @@ mod ui;
 
 use std::borrow::Cow;
 
-use gpui_kit::prelude::*;
-use gpui_kit::{
-    px, size, App, AssetSource, Bounds, SharedString, TitlebarOptions, WindowBackgroundAppearance,
-    WindowBounds, WindowDecorations, WindowOptions,
-};
-
-use ui::app_view::ScopeApp;
+use gpui_kit::{App, AssetSource, SharedString};
 
 struct Assets;
 
@@ -25,9 +19,6 @@ fn embedded_asset(path: &str) -> Option<&'static [u8]> {
         "win-min.svg" => Some(include_bytes!("../assets/win-min.svg")),
         "win-max.svg" => Some(include_bytes!("../assets/win-max.svg")),
         "win-close.svg" => Some(include_bytes!("../assets/win-close.svg")),
-        "refresh.svg" => Some(include_bytes!("../assets/refresh.svg")),
-        "search.svg" => Some(include_bytes!("../assets/search.svg")),
-        "clear.svg" => Some(include_bytes!("../assets/clear.svg")),
         "bug.svg" => Some(include_bytes!("../assets/bug.svg")),
         "trash.svg" => Some(include_bytes!("../assets/trash.svg")),
         _ => None,
@@ -61,10 +52,10 @@ impl AssetSource for Assets {
 
 fn main() {
     let requested = instance::requested_file();
-    if instance::forward(&requested) {
-        return;
-    }
-    let requests = instance::listen();
+    let requests = match instance::start(&requested) {
+        instance::Startup::Forwarded => return,
+        instance::Startup::Primary(requests) => requests,
+    };
     gpui_kit::application()
         .with_assets(Assets)
         .run(move |cx: &mut App| {
@@ -75,6 +66,7 @@ fn main() {
                 return;
             }
             cx.bind_keys(ui::app_view::key_bindings());
+            ui::windows::init(cx);
 
             cx.on_window_closed(|cx, _| {
                 if cx.windows().is_empty() {
@@ -83,44 +75,20 @@ fn main() {
             })
             .detach();
 
-            let bounds = Bounds::centered(None, size(px(1060.), px(780.)), cx);
-            let window = cx
-                .open_window(
-                    WindowOptions {
-                        window_bounds: Some(WindowBounds::Windowed(bounds)),
-                        titlebar: Some(TitlebarOptions {
-                            title: Some("Scope".into()),
-                            ..Default::default()
-                        }),
-                        app_id: Some("scope".into()),
-                        window_decorations: Some(WindowDecorations::Client),
-                        window_background: WindowBackgroundAppearance::Transparent,
-                        focus: true,
-                        ..Default::default()
-                    },
-                    |window, cx| cx.new(|cx| ScopeApp::new(window, cx)),
-                )
-                .expect("failed to open the Scope window");
-
-            window
-                .update(cx, |app, window, cx| {
-                    app.focus_search(window, cx);
-                    if let Some(path) = requested.clone() {
-                        app.open_package(path, cx);
-                    }
-                })
-                .ok();
-            cx.activate(true);
+            // An opened file gets only its installer; Scope's list and scan
+            // start when the user asks for them.
+            match requested.clone() {
+                Some(path) => ui::windows::open_installer(path, cx),
+                None => ui::windows::open_main(cx),
+            }
 
             if let Some(mut requests) = requests {
                 cx.spawn(async move |cx| {
                     use futures::StreamExt as _;
                     while let Some(request) = requests.next().await {
-                        let _ = window.update(cx, |app, window, cx| {
-                            window.activate_window();
-                            if let Some(path) = request {
-                                app.open_package(path, cx);
-                            }
+                        cx.update(|cx| match request {
+                            Some(path) => ui::windows::open_installer(path, cx),
+                            None => ui::windows::open_main(cx),
                         });
                     }
                 })
@@ -140,9 +108,6 @@ mod tests {
             "win-min.svg",
             "win-max.svg",
             "win-close.svg",
-            "refresh.svg",
-            "search.svg",
-            "clear.svg",
             "trash.svg",
         ] {
             let ci_path = format!("/home/runner/work/scope/scope/assets/{name}");

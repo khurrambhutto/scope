@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::{bail, Context, Result};
 
 use crate::domain::safety::is_valid_dnf_name;
-use crate::domain::system::{capture_output_env, ProcessOutput, TRUNCATED};
+use crate::domain::system::{capture_output_env, ProcessOutput};
 
 pub const DNF: &str = "dnf5";
 const QUERY_TIMEOUT: Duration = Duration::from_secs(20);
@@ -178,9 +178,6 @@ pub async fn files(name: &str) -> Result<(String, String)> {
     let (files, configs) = (files?, configs?);
     if !files.success || !configs.success {
         bail!("Package files could not be read");
-    }
-    if files.stdout.contains(TRUNCATED) || configs.stdout.contains(TRUNCATED) {
-        bail!("Package file list exceeds the inspection limit");
     }
     Ok((without_placeholder(files.stdout), without_placeholder(configs.stdout)))
 }

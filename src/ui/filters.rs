@@ -30,7 +30,6 @@ pub(super) enum SourceFilter {
     Snap,
     Flatpak,
     AppImage,
-    JetBrainsToolbox,
     Others,
 }
 
@@ -43,7 +42,6 @@ impl SourceFilter {
             SourceFilter::Snap => "Snap",
             SourceFilter::Flatpak => "Flatpak",
             SourceFilter::AppImage => "AppImage",
-            SourceFilter::JetBrainsToolbox => "JetBrains Toolbox",
             SourceFilter::Others => "Others",
         }
     }
@@ -56,7 +54,6 @@ impl SourceFilter {
             SourceFilter::Snap => source == PackageSource::Snap,
             SourceFilter::Flatpak => source == PackageSource::Flatpak,
             SourceFilter::AppImage => source == PackageSource::AppImage,
-            SourceFilter::JetBrainsToolbox => source == PackageSource::JetBrainsToolbox,
             SourceFilter::Others => matches!(
                 source,
                 PackageSource::Steam
@@ -75,7 +72,7 @@ impl SourceFilter {
 fn source_options(
     availability: Option<&crate::domain::scanner::ScanAvailability>,
 ) -> Vec<SourceFilter> {
-    let (apt, dnf) = availability.map_or((true, false), |a| (a.apt || !a.dnf, a.dnf));
+    let (apt, dnf) = availability.map_or((true, false), |a| (a.apt, a.dnf));
     [
         (SourceFilter::All, true),
         (SourceFilter::Apt, apt),
@@ -83,7 +80,6 @@ fn source_options(
         (SourceFilter::Snap, true),
         (SourceFilter::Flatpak, true),
         (SourceFilter::AppImage, true),
-        (SourceFilter::JetBrainsToolbox, true),
         (SourceFilter::Others, true),
     ]
     .into_iter()
@@ -94,6 +90,7 @@ fn source_options(
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum OpenSelect {
     Source,
+    ScanNotices,
 }
 
 impl ScopeApp {
@@ -156,7 +153,7 @@ impl ScopeApp {
     }
 
     fn search_box(&self, _cx: &mut Context<Self>) -> impl IntoElement {
-        let shown = self.packages.entries.len();
+        let shown = self.packages.len();
         let count = format!("{shown} result{}", if shown == 1 { "" } else { "s" });
         InputGroup::new("scope-search")
             .focus_ring(false)
@@ -217,7 +214,7 @@ impl ScopeApp {
             {
                 let entity = entity.clone();
                 let current = self.source_filter;
-                let options = source_options(self.scan.as_ref().map(|scan| &scan.availability));
+                let options = source_options(self.packages.scan().map(|scan| &scan.availability));
                 move || -> Vec<AnyElement> {
                     options
                         .iter()
@@ -266,6 +263,7 @@ impl ScopeApp {
             .child(div().flex_1())
             .child(show_all_button)
             .child(source_select)
+            .children(self.scan_notice_control(&entity))
             .child(rescan)
     }
 }
@@ -290,8 +288,6 @@ mod tests {
         assert!(!SourceFilter::Flatpak.matches(PackageSource::Apt));
         assert!(SourceFilter::AppImage.matches(PackageSource::AppImage));
         assert!(!SourceFilter::AppImage.matches(PackageSource::Snap));
-        assert!(SourceFilter::JetBrainsToolbox.matches(PackageSource::JetBrainsToolbox));
-        assert!(!SourceFilter::JetBrainsToolbox.matches(PackageSource::Apt));
         for source in [
             PackageSource::Uv,
             PackageSource::Pipx,

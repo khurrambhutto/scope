@@ -1,5 +1,7 @@
+pub mod apt_progress;
 pub mod apt_transaction;
 pub mod dnf_transaction;
+mod deb_archive;
 pub mod deb_install;
 pub mod probe;
 pub mod uninstall;
@@ -210,32 +212,25 @@ pub struct OperationResult {
     pub warnings: Vec<String>,
 }
 
+impl OperationResult {
+    pub fn failed(message: impl Into<String>) -> Self {
+        Self {
+            cleanup: Vec::new(),
+            success: false,
+            message: message.into(),
+            logs: String::new(),
+            exit_code: None,
+            warnings: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum OperationStage {
     Verifying,
     Executing,
 }
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[allow(dead_code)]
-pub struct OperationStatus {
-    pub plan_id: String,
-    pub stage: OperationStage,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[allow(dead_code)]
-pub struct OperationLog {
-    pub plan_id: String,
-    pub line: String,
-}
-
-#[allow(dead_code)]
-pub const OPERATION_STATUS_EVENT: &str = "operation-status";
-
-#[allow(dead_code)]
-pub const OPERATION_LOG_EVENT: &str = "operation-log";
 
 #[derive(Default, Clone)]
 pub struct PlanStore {

@@ -6,6 +6,8 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
+use crate::domain::package_files::PackageFiles;
+
 pub use parser::DesktopApp;
 
 pub(crate) fn parse_launcher(path: &Path) -> Option<DesktopApp> {
@@ -168,13 +170,18 @@ pub struct DesktopIndex {
     by_path: HashMap<PathBuf, Arc<DesktopApp>>,
     apps: Vec<Arc<DesktopApp>>,
     icon_resolver: Mutex<crate::domain::icons::IconResolver>,
-    apt_files: Mutex<HashMap<String, Vec<PathBuf>>>,
+    apt_files: Arc<PackageFiles>,
     canonical_paths: Mutex<HashMap<PathBuf, Option<PathBuf>>>,
     toolbox_paths: Mutex<HashMap<String, HashSet<PathBuf>>>,
 }
 
 impl DesktopIndex {
+    #[cfg(test)]
     pub fn from_apps(apps: Vec<DesktopApp>) -> Self {
+        Self::with_files(apps, Arc::default())
+    }
+
+    pub fn with_files(apps: Vec<DesktopApp>, apt_files: Arc<PackageFiles>) -> Self {
         let mut by_id = HashMap::new();
         let mut by_exec = HashMap::new();
         let mut by_name_lower = HashMap::new();
@@ -216,25 +223,14 @@ impl DesktopIndex {
             by_path,
             apps: indexed_apps,
             icon_resolver: Mutex::new(crate::domain::icons::IconResolver::new()),
-            apt_files: Mutex::new(HashMap::new()),
+            apt_files,
             canonical_paths: Mutex::new(HashMap::new()),
             toolbox_paths: Mutex::new(HashMap::new()),
         }
     }
+    #[cfg(test)]
     pub fn empty() -> Self {
-        Self {
-            by_id: HashMap::new(),
-            by_exec: HashMap::new(),
-            by_name_lower: HashMap::new(),
-            by_snap_prefix: HashMap::new(),
-            by_steam_app_id: HashMap::new(),
-            by_path: HashMap::new(),
-            apps: Vec::new(),
-            icon_resolver: Mutex::new(crate::domain::icons::IconResolver::new()),
-            apt_files: Mutex::new(HashMap::new()),
-            canonical_paths: Mutex::new(HashMap::new()),
-            toolbox_paths: Mutex::new(HashMap::new()),
-        }
+        Self::from_apps(Vec::new())
     }
 
     pub fn visible_apps(&self) -> impl Iterator<Item = &DesktopApp> {
@@ -312,7 +308,7 @@ impl DesktopIndex {
                     .get(&lc)
                     .or_else(|| self.by_exec.get(&lc))
                     .map(Arc::as_ref)
-                    .or_else(|| self.lookup_owned_or_named(package_id, name, &[]))
+                    .or_else(|| self.lookup_apt_fallback(package_id, name, ""))
             }
             crate::domain::package::PackageSource::Steam => self
                 .by_steam_app_id
@@ -378,18 +374,14 @@ impl DesktopIndex {
         if let Some(app) = self.by_id.get(&lc).or_else(|| self.by_exec.get(&lc)) {
             return Some(app.as_ref());
         }
-        let mut cache = self.apt_files.lock().ok()?;
-        let owned_files = cache
-            .entry(package_id.to_string())
-            .or_insert_with(|| crate::domain::package_files::list(package_id));
-        self.lookup_owned_or_named(package_id, name, owned_files)
+        self.lookup_apt_fallback(package_id, name, &self.apt_files.list(package_id))
     }
 
-    fn lookup_owned_or_named(
+    fn lookup_apt_fallback(
         &self,
         package_id: &str,
         name: &str,
-        owned_files: &[PathBuf],
+        owned_files: &str,
     ) -> Option<&DesktopApp> {
         self.lookup_owned_desktop_files(owned_files)
             .or_else(|| {
@@ -400,9 +392,10 @@ impl DesktopIndex {
             .or_else(|| self.lookup_stripped(package_id))
     }
 
-    fn lookup_owned_desktop_files(&self, files: &[PathBuf]) -> Option<&DesktopApp> {
+    fn lookup_owned_desktop_files(&self, files: &str) -> Option<&DesktopApp> {
         files
-            .iter()
+            .lines()
+            .map(Path::new)
             .filter(|path| path.extension().and_then(|ext| ext.to_str()) == Some("desktop"))
             .find_map(|path| self.by_path.get(path).map(Arc::as_ref))
     }
@@ -698,9 +691,9 @@ mod tests {
         let mut steam = app("steam", "Steam", "/usr/bin/steam %U");
         steam.file_path = PathBuf::from("/usr/share/applications/steam.desktop");
         let index = DesktopIndex::from_apps(vec![steam]);
-        let files = vec![PathBuf::from("/usr/share/applications/steam.desktop")];
+        let files = "/usr/share/applications/steam.desktop";
 
-        let found = index.lookup_owned_or_named("steam-launcher", "steam-launcher", &files);
+        let found = index.lookup_apt_fallback("steam-launcher", "steam-launcher", files);
 
         assert_eq!(found.map(|app| app.name.as_str()), Some("Steam"));
     }

@@ -101,11 +101,7 @@ pub(super) fn check_mounts(roots: &Roots, root: &Path) -> Result<()> {
             .split_whitespace()
             .nth(4)
             .context("Malformed mount metadata")?;
-        let decoded = raw
-            .replace("\\040", " ")
-            .replace("\\011", "\t")
-            .replace("\\012", "\n")
-            .replace("\\134", "\\");
+        let decoded = crate::domain::system::decode_mount_point(raw);
         let mount = Path::new(&decoded);
         if !mount.is_absolute() {
             bail!("Malformed mount point");

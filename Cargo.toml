@@ -1,6 +1,6 @@
 [package]
 name = "scope-gpui"
-version = "0.3.10"
+version = "0.4.0"
 edition = "2021"
 description = "Scope for Linux: see, update, and uninstall apps in one place"
 
@@ -19,13 +19,12 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 anyhow = "1"
 thiserror = "2"
-tokio = { version = "1", features = ["process", "fs", "rt", "time", "macros", "sync", "io-util"] }
+tokio = { version = "1", features = ["process", "fs", "rt", "rt-multi-thread", "time", "macros", "sync", "io-util"] }
 walkdir = "2"
 rustix = { version = "1", features = ["fs"] }
 rayon = "1"
 regex = "1"
 futures = "0.3"
-unicode-segmentation = "1"
 semver = "1"
 pep440_rs = "0.7"
 toml = "0.8"
@@ -70,3 +69,9 @@ gpui-kit-assets = { opt-level = 3 }
 rustybuzz = { opt-level = 3 }
 taffy = { opt-level = 3 }
 ttf-parser = { opt-level = 3 }
+# AppImage installs and update checks hash files of several hundred MB.
+sha1 = { opt-level = 3 }
+sha2 = { opt-level = 3 }
+digest = { opt-level = 3 }
+block-buffer = { opt-level = 3 }
+cpufeatures = { opt-level = 3 }

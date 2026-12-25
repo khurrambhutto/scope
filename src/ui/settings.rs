@@ -21,6 +21,7 @@ impl ScopeApp {
         }
         self.open_select = None;
         self.settings_open = true;
+        self.export.result = None;
         cx.notify();
     }
 
@@ -104,7 +105,7 @@ impl ScopeApp {
                 UpdaterStatus::Available(_) => "Download update",
                 UpdaterStatus::Installing { .. } => "Installing…",
                 UpdaterStatus::Ready { .. } => "Restart Scope",
-                UpdaterStatus::Error { .. } if self.settings_checked => "Check failed · Retry",
+                UpdaterStatus::CheckFailed { .. } => "Check failed · Retry",
                 _ => "Check for updates",
             };
             let update = button(
@@ -124,6 +125,13 @@ impl ScopeApp {
                     }
                 }),
             )
+            .when_some(
+                match &self.updater.status {
+                    UpdaterStatus::CheckFailed { message } => Some(message.clone()),
+                    _ => None,
+                },
+                |button, message| button.tooltip(message),
+            )
             .disabled_look(busy || matches!(self.updater.status, UpdaterStatus::Ready { .. }))
             .into_any_element();
             div()
@@ -136,6 +144,7 @@ impl ScopeApp {
                     value_text(format!("v{}", env!("CARGO_PKG_VERSION"))),
                 ))
                 .child(settings_row("Updates", update))
+                .child(settings_row("Installed apps", self.export_control(entity)))
                 .child(settings_row(
                     "Website",
                     link("settings-website", "khurrambhutto.github.io", WEBSITE_URL),
@@ -155,6 +164,40 @@ impl ScopeApp {
                 .into_any_element()
         };
         settings_modal_shell(body, entity, corner_radius)
+    }
+}
+
+impl ScopeApp {
+    fn export_control(&self, entity: &WeakEntity<ScopeApp>) -> AnyElement {
+        let label = match &self.export.result {
+            _ if self.export.busy => "Exporting…",
+            Some(Err(_)) => "Export failed · Retry",
+            _ => "Export",
+        };
+        let button = button(
+            "settings-export-apps",
+            label,
+            ButtonStyle::Neutral,
+            act(entity, |this, cx| this.export_apps(cx)),
+        )
+        .when_some(
+            self.export.result.as_ref().and_then(|r| r.as_ref().err()),
+            |button, message| button.tooltip(message.clone()),
+        )
+        .disabled_look(!self.can_export_apps());
+        div()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .when_some(
+                self.export.result.as_ref().and_then(|r| r.as_ref().ok()),
+                |row, count| {
+                    let noun = if *count == 1 { "app" } else { "apps" };
+                    row.child(value_text(format!("{count} {noun} exported")))
+                },
+            )
+            .child(button)
+            .into_any_element()
     }
 }
 

@@ -21,12 +21,8 @@ impl Roots {
             .map(PathBuf::from)
             .filter(|p| p.is_absolute())
             .context("HOME is unavailable")?;
-        let root = |name: &str, fallback: &str| {
-            std::env::var_os(name)
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-                .unwrap_or_else(|| home.join(fallback))
-        };
+        let root =
+            |name: &str, fallback: &str| crate::domain::system::xdg_base_dir(&home, name, fallback);
         Ok(Self {
             config: root("XDG_CONFIG_HOME", ".config"),
             data: root("XDG_DATA_HOME", ".local/share"),
@@ -130,11 +126,7 @@ fn check_mounts(path: &Path, processes: &Path) -> Result<()> {
             .split_whitespace()
             .nth(4)
             .context("Mount inventory is malformed")?;
-        let decoded = encoded
-            .replace("\\040", " ")
-            .replace("\\011", "\t")
-            .replace("\\012", "\n")
-            .replace("\\134", "\\");
+        let decoded = crate::domain::system::decode_mount_point(encoded);
         let mount = Path::new(&decoded);
         if !mount.is_absolute() {
             bail!("Mount inventory is malformed");

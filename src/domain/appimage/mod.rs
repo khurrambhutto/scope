@@ -3,12 +3,17 @@ pub mod desktop;
 pub mod elf;
 pub mod extract;
 pub mod hashes;
+pub mod icon;
 pub mod install;
 #[cfg(test)]
 mod live_tests;
 pub mod managed;
 pub mod metadata;
 pub mod operations;
+mod replacement;
+mod squashfs;
+mod staging;
+mod stale;
 mod transaction;
 pub mod updates;
 
@@ -44,10 +49,9 @@ impl Roots {
             .map(PathBuf::from)
             .filter(|home| home.is_absolute())
             .context("HOME is not set")?;
-        let applications = match std::env::var_os("XDG_DATA_HOME").map(PathBuf::from) {
-            Some(data) if data.is_absolute() => data.join("applications"),
-            _ => home.join(".local/share/applications"),
-        };
+        let applications =
+            crate::domain::system::xdg_base_dir(&home, "XDG_DATA_HOME", ".local/share")
+                .join("applications");
         Ok(Self::new(home, applications))
     }
 
@@ -61,6 +65,24 @@ impl Roots {
 
     pub fn icons(&self) -> PathBuf {
         self.appimages.join(".icons")
+    }
+
+    /// `~/AppImages` is a real directory directly in HOME. HOME itself may be
+    /// a symlink, so both sides are compared in canonical form.
+    pub fn appimages_dir_is_direct(&self) -> bool {
+        matches!(
+            (self.appimages.canonicalize(), self.home.canonicalize()),
+            (Ok(dir), Ok(home)) if dir == home.join("AppImages")
+        )
+    }
+
+    /// `~/AppImages/.icons` is a real directory inside a direct `~/AppImages`.
+    pub fn icons_dir_is_direct(&self) -> bool {
+        self.appimages_dir_is_direct()
+            && matches!(
+                (self.icons().canonicalize(), self.home.canonicalize()),
+                (Ok(dir), Ok(home)) if dir == home.join("AppImages/.icons")
+            )
     }
 
     pub fn is_managed_location(&self, path: &Path) -> bool {
@@ -82,7 +104,7 @@ impl Roots {
         if !self.is_managed_location(path) {
             bail!("Scope only manages AppImages kept directly in ~/AppImages");
         }
-        if self.appimages.canonicalize()? != self.home.canonicalize()?.join("AppImages") {
+        if !self.appimages_dir_is_direct() {
             bail!("Scope cannot manage a symlinked AppImages directory");
         }
         if !self.is_owned_regular(path) {
@@ -128,7 +150,7 @@ pub fn host_architecture() -> &'static str {
     }
 }
 
-pub fn fuse2_available() -> bool {
+fn fuse2_available() -> bool {
     [
         "/usr/lib/x86_64-linux-gnu",
         "/lib/x86_64-linux-gnu",
@@ -140,6 +162,36 @@ pub fn fuse2_available() -> bool {
     ]
     .iter()
     .any(|dir| Path::new(dir).join("libfuse.so.2").exists())
+}
+
+/// A dynamically linked runtime loads libfuse.so.2; the static type 2
+/// runtime only needs `fusermount3` (or `fusermount`) and `/dev/fuse`.
+pub fn fuse_note(runtime: &elf::RuntimeInfo) -> Option<String> {
+    if runtime.dynamic {
+        return (!fuse2_available()).then(|| {
+            "FUSE 2 (libfuse2t64) is not installed. This AppImage needs it to start.".into()
+        });
+    }
+    let fusermount =
+        crate::domain::system::which("fusermount3") || crate::domain::system::which("fusermount");
+    (!fusermount || !Path::new("/dev/fuse").exists()).then(|| {
+        "FUSE (the fuse3 package) is not available. This AppImage needs it to start.".into()
+    })
+}
+
+const USERNS_RESTRICTION: &str = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
+
+/// Electron AppImages ship `chrome-sandbox`; when Ubuntu restricts
+/// unprivileged user namespaces their sandbox cannot start. Scope only notes
+/// this; it never adds `--no-sandbox` or writes AppArmor profiles.
+pub fn sandbox_note(chrome_sandbox: bool, args: &[String]) -> Option<String> {
+    let restricted = std::fs::read_to_string(USERNS_RESTRICTION).is_ok_and(|v| v.trim() == "1");
+    sandbox_note_for(chrome_sandbox, restricted, args)
+}
+
+fn sandbox_note_for(chrome_sandbox: bool, restricted: bool, args: &[String]) -> Option<String> {
+    (chrome_sandbox && restricted && !args.iter().any(|arg| arg == "--no-sandbox"))
+        .then(|| "This app may not start because Ubuntu restricts its sandbox.".into())
 }
 
 pub async fn refresh_launchers(roots: &Roots, on_line: &(dyn Fn(&str) + Send + Sync)) {
@@ -203,6 +255,43 @@ mod tests {
 
         std::fs::write(&app, b"not an appimage").unwrap();
         assert!(roots.verify_owned_file(&app).is_err());
+    }
+
+    #[test]
+    fn sandbox_note_needs_the_helper_the_restriction_and_no_opt_out() {
+        assert!(sandbox_note_for(true, true, &[]).is_some());
+        assert!(sandbox_note_for(true, true, &["--no-sandbox".into()]).is_none());
+        assert!(sandbox_note_for(false, true, &[]).is_none());
+        assert!(sandbox_note_for(true, false, &[]).is_none());
+    }
+
+    #[test]
+    fn static_runtimes_are_not_told_to_install_libfuse2() {
+        let runtime = elf::RuntimeInfo {
+            payload_offset: 0,
+            update_info: None,
+            architecture: "x86_64",
+            dynamic: false,
+        };
+        if let Some(note) = fuse_note(&runtime) {
+            assert!(!note.contains("libfuse2"), "{note}");
+        }
+    }
+
+    #[test]
+    fn a_symlinked_home_still_manages_its_icons() {
+        let dir = tempfile::tempdir().unwrap();
+        let real = dir.path().join("real");
+        std::fs::create_dir(&real).unwrap();
+        test_roots(&real);
+        let link = dir.path().join("home");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let roots = Roots::new(link.clone(), link.join(".local/share/applications"));
+        assert!(roots.appimages_dir_is_direct());
+        assert!(roots.icons_dir_is_direct());
+        let app = roots.appimages.join("demo.appimage");
+        std::fs::write(&app, elf::test_appimage("", b"hsqs")).unwrap();
+        assert!(roots.verify_owned_file(&app).is_ok());
     }
 
     #[test]

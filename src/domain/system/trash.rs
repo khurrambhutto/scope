@@ -11,8 +11,30 @@ pub(crate) use checked::trash_checked_into;
 
 const GIO_TIMEOUT: Duration = Duration::from_secs(30);
 
+pub fn is_missing(path: &Path) -> bool {
+    matches!(path.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+}
+
 pub async fn trash(path: &Path) -> Result<()> {
     trash_with(path, Some(&super::abs("gio")), home_trash).await
+}
+
+/// Moves a private staged copy (such as the backup of a replaced AppImage)
+/// to the home Trash, recording `origin` as its original location so it can
+/// be restored to where the user last saw it.
+pub async fn trash_as(staged: &Path, origin: &Path) -> Result<()> {
+    let staged = staged.to_path_buf();
+    let origin = origin.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let metadata = std::fs::symlink_metadata(&staged)
+            .with_context(|| format!("{} is no longer present", staged.display()))?;
+        if !metadata.file_type().is_file() {
+            bail!("{} is not a regular file", staged.display());
+        }
+        trash_manually_from(&staged, &home_trash()?, &origin)
+    })
+    .await
+    .context("Trash worker stopped")?
 }
 
 async fn trash_with(
@@ -25,9 +47,7 @@ async fn trash_with(
     validate_type(path, &metadata)?;
     if let (Some(display), Some(gio)) = (path.to_str(), gio) {
         if let Ok(out) = super::capture_output(gio, &["trash", "--", display], GIO_TIMEOUT).await {
-            if out.success
-                && matches!(std::fs::symlink_metadata(path), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
-            {
+            if out.success && is_missing(path) {
                 return Ok(());
             }
         }
@@ -73,7 +93,8 @@ fn trash_manually_from(path: &Path, trash: &Path, origin: &Path) -> Result<()> {
     let info = trash.join("info");
     std::fs::create_dir_all(&files)?;
     std::fs::create_dir_all(&info)?;
-    let name = path
+    // Named after the original location; callers may pass a staged path.
+    let name = origin
         .file_name()
         .context("Path has no file name")?
         .to_string_lossy()
@@ -153,7 +174,7 @@ fn encode_path(path: &Path) -> String {
     out
 }
 
-fn deletion_date(now: std::time::SystemTime) -> String {
+pub(crate) fn deletion_date(now: std::time::SystemTime) -> String {
     let secs = now
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs() as i64)

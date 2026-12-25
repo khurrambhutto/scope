@@ -1,11 +1,12 @@
 use std::path::Path;
+use std::sync::Arc;
 
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    div, px, relative, transparent_black, AnyElement, App, ClickEvent, FontWeight, Hsla,
-    IntoElement, Pixels, WeakEntity, Window,
+    div, px, relative, transparent_black, uniform_list, AnyElement, App, ClickEvent, FontWeight,
+    Hsla, IntoElement, Pixels, SharedString, WeakEntity, Window,
 };
 
 use super::render::{clip, disk_total, fraction, percent, size_text};
@@ -20,7 +21,7 @@ const PANEL_WIDTH: f32 = 372.;
 
 pub(super) fn focus_panel(
     state: &DiskState,
-    tree: &DiskTree,
+    tree: &Arc<DiskTree>,
     entity: &WeakEntity<ScopeApp>,
     corner_radius: Pixels,
 ) -> impl IntoElement {
@@ -53,7 +54,7 @@ pub(super) fn focus_panel(
 
     let mut tags: Vec<AnyElement> = Vec::new();
     if let Some(owner) = &node.owner {
-        tags.push(tag(owner.clone()));
+        tags.push(tag(owner.to_string()));
     }
     if node.rebuildable {
         tags.push(tag("Rebuildable".to_string()));
@@ -74,7 +75,7 @@ pub(super) fn focus_panel(
         })
     });
     let path = path_label(tree, id);
-    let show_path = path != "~" && path != "Whole disk" && path != node.name;
+    let show_path = path != "~" && path != "Whole disk" && path != node.name.as_ref();
     let header = div()
         .flex()
         .items_center()
@@ -100,7 +101,7 @@ pub(super) fn focus_panel(
                                 .text_size(px(17.))
                                 .line_height(px(22.))
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .child(node.name.clone()),
+                                .child(SharedString::from(node.name.clone())),
                         ),
                 )
                 .when(show_path, |this| {
@@ -205,24 +206,41 @@ pub(super) fn focus_panel(
         .child(card);
 
     if !focus.children.is_empty() {
-        let list = focus;
-        let title = "Inside".to_string();
-        let rows = list.children.iter().map(|&child| {
-            row(
-                tree,
-                child,
-                list.bytes,
-                state.selected == Some(child),
-                partial,
-                entity,
-            )
-        });
+        let count = focus.children.len();
+        let tree = tree.clone();
+        let entity = entity.clone();
+        let focus_id = state.focus;
+        let selected = state.selected;
+        let rows = uniform_list(
+            ("disk-inside", focus_id as usize),
+            count,
+            move |range, _, _| {
+                let list = tree.node(focus_id);
+                list.children[range]
+                    .iter()
+                    .map(|&child| {
+                        row(
+                            &tree,
+                            child,
+                            list.bytes,
+                            selected == Some(child),
+                            partial,
+                            &entity,
+                        )
+                    })
+                    .collect()
+            },
+        )
+        .flex_1()
+        .min_h(px(0.))
+        .w_full();
         panel = panel.child(
             div()
-                .id("disk-inside")
+                .flex()
+                .flex_col()
                 .flex_1()
                 .min_h(px(0.))
-                .overflow_y_scroll()
+                .overflow_hidden()
                 .px(px(10.))
                 .py(px(14.))
                 .child(
@@ -234,14 +252,14 @@ pub(super) fn focus_panel(
                         .text_size(px(12.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme::text_faint())
-                        .child(title)
+                        .child("Inside")
                         .child(
                             div()
                                 .font_weight(FontWeight::NORMAL)
-                                .child(format!("{} items", list.children.len())),
+                                .child(format!("{count} items")),
                         ),
                 )
-                .children(rows),
+                .child(rows),
         );
     }
     panel
@@ -278,7 +296,7 @@ fn row(
                 .overflow_hidden()
                 .text_ellipsis()
                 .whitespace_nowrap()
-                .child(node.name.clone()),
+                .child(SharedString::from(node.name.clone())),
         );
     if let Some(owner) = &node.owner {
         name = name.child(
@@ -286,7 +304,7 @@ fn row(
                 .flex_none()
                 .text_size(px(11.))
                 .text_color(theme::text_faint())
-                .child(owner.clone()),
+                .child(SharedString::from(owner.clone())),
         );
     }
     if !node.children.is_empty() {

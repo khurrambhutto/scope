@@ -24,7 +24,7 @@ pub fn discover(roots: &Roots) -> HashMap<PathBuf, Integration> {
         if path.extension().is_none_or(|ext| ext != "desktop") || !roots.is_owned_regular(&path) {
             continue;
         }
-        let Ok(file) = DesktopFile::read(&path) else {
+        let Ok(file) = DesktopFile::read_strict(&path) else {
             continue;
         };
         let Some(target) = launcher_target(roots, &file) else {
@@ -116,7 +116,7 @@ pub fn installation(
 
 fn icons(roots: &Roots, path: &Path, launcher: &Path) -> Vec<PathBuf> {
     let icons_dir = roots.icons();
-    if icons_dir.canonicalize().ok() != Some(roots.appimages.join(".icons")) {
+    if !roots.icons_dir_is_direct() {
         return Vec::new();
     }
     let Some(stem) = path.file_stem().map(|s| s.to_string_lossy().into_owned()) else {
@@ -140,7 +140,7 @@ fn icons(roots: &Roots, path: &Path, launcher: &Path) -> Vec<PathBuf> {
                 })
         })
         .collect();
-    if let Some(icon) = DesktopFile::read(launcher)
+    if let Some(icon) = DesktopFile::read_strict(launcher)
         .ok()
         .and_then(|file| file.entry("Icon").map(|v| PathBuf::from(unescape(v))))
         .filter(|icon| icon.parent() == Some(icons_dir.as_path()) && roots.is_owned_regular(icon))
@@ -163,7 +163,7 @@ pub fn verify(roots: &Roots, installation: &AppImageInstallation) -> Result<()> 
     {
         bail!("The AppImage launcher changed. Rescan and try again.");
     }
-    let launcher = DesktopFile::read(&installation.launcher)
+    let launcher = DesktopFile::read_strict(&installation.launcher)
         .context("The AppImage launcher is no longer readable. Rescan and try again.")?;
     if launcher_target(roots, &launcher).as_ref() != Some(&installation.path) {
         bail!("The AppImage launcher no longer points at this file. Rescan and try again.");
@@ -172,15 +172,13 @@ pub fn verify(roots: &Roots, installation: &AppImageInstallation) -> Result<()> 
         if path.parent() != Some(roots.applications.as_path()) || !roots.is_owned_regular(path) {
             bail!("A launcher changed since the last scan. Rescan and try again.");
         }
-        let file = DesktopFile::read(path)?;
+        let file = DesktopFile::read_strict(path)?;
         if launcher_target(roots, &file).as_ref() != Some(&installation.path) {
             bail!("A launcher changed since the last scan. Rescan and try again.");
         }
     }
     let icons_dir = roots.icons();
-    if !installation.icons.is_empty()
-        && icons_dir.canonicalize().ok() != Some(roots.appimages.join(".icons"))
-    {
+    if !installation.icons.is_empty() && !roots.icons_dir_is_direct() {
         bail!("The AppImage icon directory changed. Rescan and try again.");
     }
     for icon in &installation.icons {

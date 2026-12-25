@@ -392,30 +392,15 @@ async fn apply_native(
         OperationTarget::AppImage { .. }
         | OperationTarget::AppImageInstall { .. }
         | OperationTarget::DebInstall { .. }
-        | OperationTarget::Desktop { .. } => OperationResult {
-            cleanup: Vec::new(),
-            success: false,
-            message: "This app cannot be uninstalled through Scope.".into(),
-            logs: String::new(),
-            exit_code: None,
-            warnings: Vec::new(),
-        },
-        OperationTarget::Steam { .. } => OperationResult {
-            cleanup: Vec::new(),
-            success: false,
-            message: "Steam items are read-only in Scope. Manage updates in Steam.".into(),
-            logs: String::new(),
-            exit_code: None,
-            warnings: Vec::new(),
-        },
-        OperationTarget::JetBrainsToolbox { .. } => OperationResult {
-            cleanup: Vec::new(),
-            success: false,
-            message: "JetBrains Toolbox manages IDE updates and uninstall.".into(),
-            logs: String::new(),
-            exit_code: None,
-            warnings: Vec::new(),
-        },
+        | OperationTarget::Desktop { .. } => {
+            OperationResult::failed("This app cannot be uninstalled through Scope.")
+        }
+        OperationTarget::Steam { .. } => {
+            OperationResult::failed("Steam items are read-only in Scope. Manage updates in Steam.")
+        }
+        OperationTarget::JetBrainsToolbox { .. } => {
+            OperationResult::failed("JetBrains Toolbox manages IDE updates and uninstall.")
+        }
     }
 }
 

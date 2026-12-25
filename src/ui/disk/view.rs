@@ -2,11 +2,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use futures::channel::mpsc;
-use futures::StreamExt;
 use gpui_kit::{Context, Window};
+use tokio::sync::watch;
 
-use super::geometry::{self, RingNode, Segment, RING_RADII};
+use super::geometry::{layout as ring_layout, Segment};
 use super::motion::Transition;
 use crate::backend;
 use crate::domain::disk_usage::{DiskCategory, DiskTree, FsUsage, NodeId, NodeKind, ScanProgress};
@@ -65,16 +64,18 @@ impl DiskState {
         self.unreadable = progress.unreadable_dirs;
         self.entries = progress.entries_seen;
         self.scanning = !progress.complete;
-        self.totals = category_totals(&tree);
+        self.totals = progress.totals;
 
         let (focus, matched) = resolve_prefix(&tree, &self.focus_names);
-        self.focus_names.truncate(matched);
+        if progress.complete {
+            self.focus_names.truncate(matched);
+        }
         self.focus = focus;
         self.selected = self
             .selected_names
             .as_ref()
             .and_then(|names| resolve(&tree, names));
-        if self.selected.is_none() {
+        if progress.complete && self.selected.is_none() {
             self.selected_names = None;
         }
         self.hovered = None;
@@ -182,6 +183,9 @@ impl DiskState {
     }
 
     fn toggle(&mut self, id: NodeId) {
+        if let Some(tree) = &self.tree {
+            self.focus_names = names_below_root(tree, self.focus);
+        }
         self.select((self.selected != Some(id)).then_some(id));
     }
 }
@@ -200,10 +204,13 @@ impl ScopeApp {
             return;
         }
         let (generation, cancel) = self.disk.begin_scan();
-        let (tx, mut rx) = mpsc::unbounded::<ScanProgress>();
+        let (tx, mut rx) = watch::channel(None);
         backend::spawn_disk_scan(cancel, tx);
         cx.spawn(async move |this, cx| {
-            while let Some(progress) = rx.next().await {
+            while rx.changed().await.is_ok() {
+                let Some(progress) = rx.borrow_and_update().clone() else {
+                    continue;
+                };
                 let accepted = this
                     .update(cx, |this, cx| {
                         if this.disk.generation != generation {
@@ -286,34 +293,6 @@ impl ScopeApp {
     }
 }
 
-fn category_totals(tree: &DiskTree) -> Vec<(DiskCategory, u64)> {
-    let mut sums = [0u64; DiskCategory::ALL.len()];
-    for node in &tree.nodes {
-        let children = node.children.iter().fold(0u64, |sum, &child| {
-            sum.saturating_add(tree.node(child).bytes)
-        });
-        let own = node.bytes.saturating_sub(children);
-        if let Some(index) = DiskCategory::ALL.iter().position(|&c| c == node.category) {
-            sums[index] = sums[index].saturating_add(own);
-        }
-    }
-    let mut totals: Vec<(DiskCategory, u64)> = DiskCategory::ALL
-        .iter()
-        .copied()
-        .zip(sums)
-        .filter(|&(_, bytes)| bytes > 0)
-        .collect();
-    totals.sort_by_key(|&(category, bytes)| {
-        let tail = matches!(category, DiskCategory::System | DiskCategory::Other);
-        (
-            tail,
-            category == DiskCategory::Other,
-            std::cmp::Reverse(bytes),
-        )
-    });
-    totals
-}
-
 fn resolve_prefix(tree: &DiskTree, names: &[String]) -> (NodeId, usize) {
     let mut id = tree.root;
     let mut matched = 0;
@@ -323,7 +302,7 @@ fn resolve_prefix(tree: &DiskTree, names: &[String]) -> (NodeId, usize) {
             .children
             .iter()
             .copied()
-            .find(|&c| tree.node(c).name == *name);
+            .find(|&c| tree.node(c).name.as_ref() == name);
         match child {
             Some(child) => {
                 id = child;
@@ -344,33 +323,8 @@ fn names_below_root(tree: &DiskTree, id: NodeId) -> Vec<String> {
     tree.ancestors(id)
         .into_iter()
         .skip(1)
-        .map(|c| tree.node(c).name.clone())
+        .map(|c| tree.node(c).name.to_string())
         .collect()
-}
-
-fn ring_layout(tree: &DiskTree, focus: NodeId) -> Vec<Segment> {
-    let mut nodes = Vec::new();
-    push_ring_node(tree, focus, 0, &mut nodes);
-    geometry::layout(&nodes)
-}
-
-fn push_ring_node(tree: &DiskTree, id: NodeId, level: usize, out: &mut Vec<RingNode>) -> usize {
-    let index = out.len();
-    let node = tree.node(id);
-    out.push(RingNode {
-        key: u64::from(id),
-        value: node.bytes as f64,
-        children: Vec::new(),
-    });
-    if level < RING_RADII.len() {
-        let children = node
-            .children
-            .iter()
-            .map(|&child| push_ring_node(tree, child, level + 1, out))
-            .collect();
-        out[index].children = children;
-    }
-    index
 }
 
 #[cfg(test)]
@@ -389,7 +343,7 @@ mod tests {
         category: DiskCategory,
     ) -> DiskNode {
         DiskNode {
-            name: name.to_string(),
+            name: name.into(),
             parent,
             children,
             bytes,
@@ -419,11 +373,63 @@ mod tests {
         }
     }
 
+    fn snapshot(tree: DiskTree, complete: bool) -> ScanProgress {
+        ScanProgress {
+            totals: tree.category_totals(),
+            tree: Arc::new(tree),
+            usage: FsUsage::default(),
+            complete,
+            unreadable_dirs: 0,
+            entries_seen: 4,
+        }
+    }
+
+    fn partial() -> DiskTree {
+        let mut tree = sample();
+        tree.nodes[1].children = vec![4];
+        tree
+    }
+
+    #[test]
+    fn incomplete_snapshots_preserve_the_requested_focus_and_selection() {
+        let now = Instant::now();
+        let mut state = DiskState::default();
+        state.apply_snapshot(snapshot(sample(), true), now, true);
+        state.zoom_to(2, Some(3), now, true);
+        state.begin_scan();
+        state.apply_snapshot(snapshot(partial(), false), now, true);
+        assert_eq!(state.focus, 1);
+        assert_eq!(state.selected, None);
+        state.apply_snapshot(snapshot(sample(), true), now, true);
+        assert_eq!(state.focus, 2);
+        assert_eq!(state.selected, Some(3));
+
+        state.apply_snapshot(snapshot(partial(), true), now, true);
+        assert_eq!(state.focus_names, ["Home"]);
+        assert!(state.selected_names.is_none());
+        state.apply_snapshot(snapshot(sample(), true), now, true);
+        assert_eq!(state.focus, 1);
+        assert_eq!(state.selected, None);
+    }
+
+    #[test]
+    fn a_new_selection_during_a_rescan_supersedes_the_old_path() {
+        let now = Instant::now();
+        let mut state = DiskState::default();
+        state.apply_snapshot(snapshot(sample(), true), now, true);
+        state.zoom_to(2, Some(3), now, true);
+        state.apply_snapshot(snapshot(partial(), false), now, true);
+        state.toggle(4);
+        state.apply_snapshot(snapshot(sample(), true), now, true);
+        assert_eq!(state.focus, 1);
+        assert_eq!(state.selected, Some(4));
+    }
+
     #[test]
     fn category_totals_count_each_byte_once() {
         let tree = sample();
         assert_eq!(
-            category_totals(&tree),
+            tree.category_totals(),
             vec![(DiskCategory::Developer, 30), (DiskCategory::Music, 5)]
         );
     }

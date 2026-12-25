@@ -31,16 +31,57 @@ impl PreviewIcon {
     }
 }
 
+/// Joins Debian-style wrapped description lines into paragraphs. The first
+/// line (the synopsis) stands alone, ` .` separates paragraphs, and verbatim
+/// (double-indented) or list lines keep their own line.
+fn reflow(text: &str) -> String {
+    let mut paragraphs: Vec<String> = Vec::new();
+    let mut current = String::new();
+    let mut previous_kept_break = false;
+    for (index, raw) in text.lines().enumerate() {
+        let line = raw.trim();
+        if line == "(none)" {
+            continue;
+        }
+        if index == 0 {
+            if !line.is_empty() {
+                paragraphs.push(line.to_string());
+            }
+            continue;
+        }
+        if line.is_empty() || line == "." {
+            if !current.is_empty() {
+                paragraphs.push(std::mem::take(&mut current));
+            }
+            previous_kept_break = false;
+            continue;
+        }
+        let keeps_break = raw.starts_with("  ")
+            || line.starts_with(['-', '*', '\u{2022}'])
+            || line.starts_with(|c: char| c.is_ascii_digit()) && line.contains(". ");
+        if current.is_empty() {
+            current.push_str(line);
+        } else {
+            current.push(if keeps_break || previous_kept_break {
+                '\n'
+            } else {
+                ' '
+            });
+            current.push_str(line);
+        }
+        previous_kept_break = keeps_break;
+    }
+    if !current.is_empty() {
+        paragraphs.push(current);
+    }
+    paragraphs.join("\n\n")
+}
+
 impl InstallMetadata {
     pub fn new(description: Option<&str>, homepage: Option<&str>) -> Self {
         let description = description
             .map(|text| {
-                text.lines()
-                    .map(str::trim)
-                    .filter(|line| *line != "(none)")
-                    .map(|line| if line == "." { "" } else { line })
-                    .collect::<Vec<_>>()
-                    .join("\n")
+                reflow(text)
                     .trim()
                     .chars()
                     .filter(|c| !c.is_control() || *c == '\n')
@@ -86,6 +127,22 @@ impl InstallMetadata {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wrapped_debian_lines_become_paragraphs() {
+        let metadata = InstallMetadata::new(
+            Some(
+                "Native Linux application launcher\n Search and open apps. The first run sets up the\n Alt+Space shortcut.\n .\n Features:\n  - fast\n  - small",
+            ),
+            None,
+        );
+        assert_eq!(
+            metadata.description.as_deref(),
+            Some(
+                "Native Linux application launcher\n\nSearch and open apps. The first run sets up the Alt+Space shortcut.\n\nFeatures:\n- fast\n- small"
+            )
+        );
+    }
 
     #[test]
     fn package_descriptions_keep_paragraphs_without_debian_indentation() {

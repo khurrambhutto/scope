@@ -67,14 +67,7 @@ impl OperationController {
     pub fn fail_apply(&mut self, request: u64) -> Option<OperationResult> {
         self.finish_apply(
             request,
-            OperationResult {
-                cleanup: Vec::new(),
-                warnings: Vec::new(),
-                success: false,
-                message: "Operation ended before Scope received a result. The system may have changed; Scope will rescan.".into(),
-                logs: String::new(),
-                exit_code: None,
-            },
+            OperationResult::failed("Operation ended before Scope received a result. The system may have changed; Scope will rescan."),
         )
     }
 

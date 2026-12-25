@@ -122,7 +122,13 @@ pub fn search_text(pkg: &InstalledPackage) -> String {
 }
 
 pub fn display_title(pkg: &InstalledPackage) -> String {
-    pkg.display_name.clone().unwrap_or_else(|| pkg.name.clone())
+    let title = pkg.display_name.as_deref().unwrap_or(&pkg.name);
+    if pkg.source == PackageSource::Apt && title != pkg.package_id {
+        if let Some((_, arch)) = pkg.package_id.split_once(':') {
+            return format!("{title} ({arch})");
+        }
+    }
+    title.to_owned()
 }
 
 pub fn border() -> Hsla {
@@ -355,6 +361,17 @@ mod tests {
         assert_eq!(display_title(&pkg), "htop");
         pkg.display_name = Some("Htop Process Viewer".to_string());
         assert_eq!(display_title(&pkg), "Htop Process Viewer");
+    }
+
+    #[test]
+    fn desktop_titles_keep_apt_architectures_distinct() {
+        let mut app = InstalledPackage::new(PackageSource::Apt, "demo:i386");
+        app.name = app.package_id.clone();
+        assert_eq!(display_title(&app), "demo:i386");
+        app.display_name = Some("Demo".into());
+        assert_eq!(display_title(&app), "Demo (i386)");
+        app.source = PackageSource::Desktop;
+        assert_eq!(display_title(&app), "Demo");
     }
 
     #[test]

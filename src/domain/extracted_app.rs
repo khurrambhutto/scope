@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::domain::appimage::desktop::{exec_program, unescape, DesktopFile};
 use crate::domain::operations::OperationResult;
+use crate::domain::system::trash::is_missing;
 
 mod ownership;
 use ownership::{check_mounts, collect_launchers, validate_tree};
@@ -29,11 +30,9 @@ impl Roots {
             .map(PathBuf::from)
             .filter(|path| path.is_absolute())
             .context("HOME is missing or relative")?;
-        let applications = std::env::var_os("XDG_DATA_HOME")
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-            .unwrap_or_else(|| home.join(".local/share"))
-            .join("applications");
+        let applications =
+            crate::domain::system::xdg_base_dir(&home, "XDG_DATA_HOME", ".local/share")
+                .join("applications");
         let others = std::env::var_os("XDG_DATA_DIRS")
             .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
         let mut other_applications = Vec::new();
@@ -237,11 +236,11 @@ pub async fn uninstall(
     let acknowledged = match crate::domain::app_data::extracted_process_review(review, installation)
     {
         Ok(acknowledged) => acknowledged,
-        Err(error) => return failed(error.to_string()),
+        Err(error) => return OperationResult::failed(error.to_string()),
     };
     let roots = match Roots::current() {
         Ok(roots) => roots,
-        Err(error) => return failed(error.to_string()),
+        Err(error) => return OperationResult::failed(error.to_string()),
     };
     remove(
         &roots,
@@ -281,7 +280,7 @@ where
     Fut: Future<Output = Result<()>>,
 {
     if let Err(error) = verify_with_roots(roots, installation) {
-        return failed(error.to_string());
+        return OperationResult::failed(error.to_string());
     }
     if let Err(error) = crate::domain::app_data::processes::check_extracted(
         installation,
@@ -289,17 +288,16 @@ where
         &roots.processes,
         acknowledged,
     ) {
-        return failed(error.to_string());
+        return OperationResult::failed(error.to_string());
     }
     if let Err(error) = trash(installation.root.clone()).await {
-        return failed(format!(
+        return OperationResult::failed(format!(
             "Could not move the extracted app to Trash: {error}"
         ));
     }
-    if !missing(&installation.root) {
-        return failed(
-            "The installation path remains or cannot be verified after Trash; cleanup stopped."
-                .into(),
+    if !is_missing(&installation.root) {
+        return OperationResult::failed(
+            "The installation path remains or cannot be verified after Trash; cleanup stopped.",
         );
     }
     let mut warnings = Vec::new();
@@ -322,7 +320,7 @@ where
         }
         match trash(launcher.clone()).await {
             Err(error) => warnings.push(format!("{}: {error}", launcher.display())),
-            Ok(()) if !missing(launcher) => warnings.push(format!(
+            Ok(()) if !is_missing(launcher) => warnings.push(format!(
                 "{} remains or cannot be verified after Trash",
                 launcher.display()
             )),
@@ -338,21 +336,6 @@ where
         logs: String::new(),
         exit_code: Some(0),
         warnings,
-        cleanup: Vec::new(),
-    }
-}
-
-fn missing(path: &Path) -> bool {
-    matches!(path.symlink_metadata(), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
-}
-
-fn failed(message: String) -> OperationResult {
-    OperationResult {
-        success: false,
-        message,
-        logs: String::new(),
-        exit_code: None,
-        warnings: Vec::new(),
         cleanup: Vec::new(),
     }
 }

@@ -1,3 +1,5 @@
+mod failure;
+mod package_lock;
 pub mod trash;
 
 #[cfg(test)]
@@ -8,6 +10,8 @@ use std::time::Duration;
 use tokio::io::AsyncReadExt;
 use tokio::process::Command;
 
+pub use failure::preferred_line;
+
 use crate::domain::operations::AuthMethod;
 use crate::domain::operations::OperationResult;
 
@@ -15,7 +19,6 @@ const MAX_CAPTURE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_LOG_BYTES: usize = 1024 * 1024;
 const MAX_LINE_BYTES: usize = 16 * 1024;
 const MAX_STREAM_LINES: usize = 2_000;
-pub const TRUNCATED: &str = "\n[scope] output truncated\n";
 
 #[derive(Debug, thiserror::Error)]
 pub enum SystemError {
@@ -27,6 +30,19 @@ pub enum SystemError {
     },
     #[error("{program} timed out after {timeout:?}")]
     Timeout { program: String, timeout: Duration },
+    #[error("{program} {stream} exceeded the {limit}-byte capture limit")]
+    OutputLimit {
+        program: String,
+        stream: &'static str,
+        limit: usize,
+    },
+    #[error("Could not read {program} {stream}: {source}")]
+    Read {
+        program: String,
+        stream: &'static str,
+        #[source]
+        source: std::io::Error,
+    },
     #[error("{program} failed (exit {exit_code:?}): {stderr}")]
     NonZero {
         program: String,
@@ -92,8 +108,8 @@ pub async fn capture_output_context(
     let captured = tokio::time::timeout(timeout, async {
         tokio::join!(
             child.wait(),
-            read_limited(stdout, MAX_CAPTURE_BYTES),
-            read_limited(stderr, MAX_CAPTURE_BYTES)
+            read_limited(stdout, program, "stdout", MAX_CAPTURE_BYTES),
+            read_limited(stderr, program, "stderr", MAX_CAPTURE_BYTES)
         )
     })
     .await;
@@ -103,8 +119,8 @@ pub async fn capture_output_context(
                 program: program.to_string(),
                 source,
             })?,
-            stdout,
-            stderr,
+            stdout?,
+            stderr?,
         ),
         Err(_) => {
             kill_process_group(process_group).await;
@@ -136,14 +152,28 @@ async fn kill_process_group(process_group: Option<u32>) {
     }
 }
 
-async fn read_limited<R>(mut reader: R, limit: usize) -> String
+async fn read_limited<R>(
+    mut reader: R,
+    program: &str,
+    stream: &'static str,
+    limit: usize,
+) -> Result<String, SystemError>
 where
     R: tokio::io::AsyncRead + Unpin,
 {
     let mut kept = Vec::new();
     let mut truncated = false;
     let mut buffer = [0_u8; 8192];
-    while let Ok(read) = reader.read(&mut buffer).await {
+    // Drain even after reaching the cap so the child can finish within its timeout.
+    loop {
+        let read = reader
+            .read(&mut buffer)
+            .await
+            .map_err(|source| SystemError::Read {
+                program: program.to_owned(),
+                stream,
+                source,
+            })?;
         if read == 0 {
             break;
         }
@@ -151,11 +181,15 @@ where
         kept.extend_from_slice(&buffer[..read.min(remaining)]);
         truncated |= read > remaining;
     }
-    let mut output = String::from_utf8_lossy(&kept).into_owned();
     if truncated {
-        output.push_str(TRUNCATED);
+        return Err(SystemError::OutputLimit {
+            program: program.to_owned(),
+            stream,
+            limit,
+        });
     }
-    output
+    Ok(String::from_utf8(kept)
+        .unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
 }
 
 pub async fn capture_stdout(
@@ -163,7 +197,16 @@ pub async fn capture_stdout(
     args: &[&str],
     timeout: Duration,
 ) -> Result<String, SystemError> {
-    let out = capture_output(program, args, timeout).await?;
+    capture_stdout_env(program, args, &[], timeout).await
+}
+
+pub async fn capture_stdout_env(
+    program: &str,
+    args: &[&str],
+    envs: &[(&str, &str)],
+    timeout: Duration,
+) -> Result<String, SystemError> {
+    let out = capture_output_env(program, args, envs, timeout).await?;
     if out.success {
         Ok(out.stdout)
     } else {
@@ -173,6 +216,21 @@ pub async fn capture_stdout(
             stderr: out.stderr.trim().to_string(),
         })
     }
+}
+
+pub fn xdg_base_dir(home: &std::path::Path, variable: &str, fallback: &str) -> std::path::PathBuf {
+    std::env::var_os(variable)
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(fallback))
+}
+
+pub fn decode_mount_point(field: &str) -> String {
+    field
+        .replace("\\040", " ")
+        .replace("\\011", "\t")
+        .replace("\\012", "\n")
+        .replace("\\134", "\\")
 }
 
 pub fn which(program: &str) -> bool {
@@ -300,6 +358,10 @@ where
     }
 }
 
+/// Consumes a streamed output line before it reaches `on_line`. Returns true
+/// when the line was handled (for example, a machine-readable status line).
+pub type LineFilter<'a> = &'a (dyn Fn(&str) -> bool + Send + Sync);
+
 pub async fn run_elevated(
     program: &str,
     args: &[&str],
@@ -307,19 +369,69 @@ pub async fn run_elevated(
     timeout: Duration,
     on_line: &(dyn Fn(&str) + Send + Sync),
 ) -> OperationResult {
+    run_elevated_filtered(program, args, auth, timeout, on_line, &|_| false).await
+}
+
+/// Like [`run_elevated`], but lets `filter` consume lines first. Consumed
+/// lines are neither streamed nor logged and do not count against the
+/// streamed-line limit.
+pub async fn run_elevated_filtered(
+    program: &str,
+    args: &[&str],
+    auth: AuthMethod,
+    timeout: Duration,
+    on_line: &(dyn Fn(&str) + Send + Sync),
+    filter: LineFilter<'_>,
+) -> OperationResult {
     let (cmd, display_program, _) = elevated_command(program, args, auth);
-    run_prepared(cmd, &display_program, args, timeout, on_line).await
+    let elevated = matches!(auth, AuthMethod::Pkexec);
+    run_command(
+        cmd,
+        &display_program,
+        args,
+        timeout,
+        on_line,
+        filter,
+        elevated,
+    )
+    .await
 }
 
 pub async fn run_prepared(
-    mut cmd: Command,
+    cmd: Command,
     display_program: &str,
     args: &[&str],
     timeout: Duration,
     on_line: &(dyn Fn(&str) + Send + Sync),
 ) -> OperationResult {
+    run_command(
+        cmd,
+        display_program,
+        args,
+        timeout,
+        on_line,
+        &|_| false,
+        false,
+    )
+    .await
+}
+
+/// Runs a command, streaming its output lines. Unprivileged commands are
+/// stopped with their process group on timeout. Scope cannot signal an
+/// elevated (root) process, so on timeout its output keeps draining in a
+/// detached task until it exits: closing the pipes would let APT or dpkg die
+/// of SIGPIPE in the middle of unpacking.
+async fn run_command(
+    mut cmd: Command,
+    display_program: &str,
+    args: &[&str],
+    timeout: Duration,
+    on_line: &(dyn Fn(&str) + Send + Sync),
+    filter: LineFilter<'_>,
+    elevated: bool,
+) -> OperationResult {
     cmd.process_group(0);
-    cmd.kill_on_drop(true)
+    cmd.kill_on_drop(!elevated)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped());
@@ -373,6 +485,9 @@ pub async fn run_prepared(
                 maybe = rx.recv(), if !readers_done => {
                     match maybe {
                         Some((is_stderr, line)) => {
+                            if filter(&line) {
+                                continue;
+                            }
                             if streamed_lines < MAX_STREAM_LINES {
                                 on_line(&line);
                                 streamed_lines += 1;
@@ -398,17 +513,6 @@ pub async fn run_prepared(
     };
 
     let timed_out = tokio::time::timeout(timeout, drain).await.is_err();
-    if timed_out {
-        kill_process_group(process_group).await;
-        for reader in readers {
-            reader.abort();
-        }
-        let _ = child.kill().await;
-    }
-    if status.is_none() {
-        status = Some(child.wait().await);
-    }
-
     let elapsed = started.elapsed();
     let logs_suffix = format!(
         "\n[scope] ran: {} {:?} ({}ms)",
@@ -416,19 +520,38 @@ pub async fn run_prepared(
         args,
         elapsed.as_millis()
     );
-    let logs = format!("--- stdout ---\n{stdout_log}--- stderr ---\n{stderr_log}{logs_suffix}");
 
     if timed_out {
+        let message = if elevated {
+            keep_draining(rx, child, status.is_some());
+            format!(
+                "Operation timed out after {timeout:?}. It may still be running; wait for it to finish before trying again."
+            )
+        } else {
+            kill_process_group(process_group).await;
+            for reader in readers {
+                reader.abort();
+            }
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            format!("Operation timed out after {timeout:?}.")
+        };
         return OperationResult {
             cleanup: Vec::new(),
             success: false,
-            message: format!("Operation timed out after {timeout:?}."),
-            logs: format!("timed out after {timeout:?}{logs_suffix}"),
+            message,
+            logs: format!(
+                "timed out after {timeout:?}\n--- stdout ---\n{stdout_log}--- stderr ---\n{stderr_log}{logs_suffix}"
+            ),
             exit_code: None,
             warnings: Vec::new(),
         };
     }
+    if status.is_none() {
+        status = Some(child.wait().await);
+    }
 
+    let logs = format!("--- stdout ---\n{stdout_log}--- stderr ---\n{stderr_log}{logs_suffix}");
     match status {
         Some(Ok(out)) => {
             let success = out.success();
@@ -436,11 +559,7 @@ pub async fn run_prepared(
             let message = if success {
                 "Operation completed successfully.".to_string()
             } else {
-                let first_err = stderr_log
-                    .lines()
-                    .find(|l| !l.trim().is_empty())
-                    .unwrap_or("command failed");
-                format!("Operation failed (exit {exit_code:?}): {first_err}")
+                failure::summary(exit_code, &stderr_log, elevated)
             };
             OperationResult {
                 cleanup: Vec::new(),
@@ -468,6 +587,21 @@ pub async fn run_prepared(
             warnings: Vec::new(),
         },
     }
+}
+
+/// Keeps reading a timed-out elevated command's output until EOF and reaps
+/// it, without signalling it.
+fn keep_draining(
+    mut rx: tokio::sync::mpsc::Receiver<(bool, String)>,
+    mut child: tokio::process::Child,
+    exited: bool,
+) {
+    tokio::spawn(async move {
+        while rx.recv().await.is_some() {}
+        if !exited {
+            let _ = child.wait().await;
+        }
+    });
 }
 
 #[cfg(test)]
@@ -589,12 +723,39 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn capture_output_bounds_large_stdout() {
-        let output = capture_output("seq", &["1", "1000000"], Duration::from_secs(5))
+    async fn incomplete_output_never_reaches_a_parser_even_on_success() {
+        let error = capture_output("seq", &["1", "1000000"], Duration::from_secs(5))
             .await
-            .unwrap();
-        assert!(output.stdout.len() <= MAX_CAPTURE_BYTES + TRUNCATED.len());
-        assert!(output.stdout.ends_with(TRUNCATED));
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            SystemError::OutputLimit {
+                stream: "stdout",
+                ..
+            }
+        ));
+        let error = capture_stdout("sh", &["-c", "seq 1 1000000 >&2"], Duration::from_secs(5))
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            SystemError::OutputLimit {
+                stream: "stderr",
+                ..
+            }
+        ));
+    }
+
+    #[tokio::test]
+    async fn exact_capture_limit_and_literal_marker_are_valid() {
+        let bytes = b"[scope] output truncated";
+        assert_eq!(
+            read_limited(&bytes[..], "test", "stdout", bytes.len())
+                .await
+                .unwrap()
+                .as_bytes(),
+            bytes
+        );
     }
 
     #[tokio::test]
@@ -648,6 +809,98 @@ mod tests {
         assert!(
             !marker.exists(),
             "A descendant outlived the operation timeout"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn elevated_timeout_keeps_draining_output_until_the_command_exits() {
+        let directory = tempfile::tempdir().unwrap();
+        let marker = directory.path().join("finished");
+        let mut command = Command::new("sh");
+        command
+            .args(["-c", "sleep 0.3; seq 1 200000; touch \"$1\"", "scope-test"])
+            .arg(&marker);
+        let result = run_command(
+            command,
+            "fixture",
+            &[],
+            Duration::from_millis(100),
+            &|_| {},
+            &|_| false,
+            true,
+        )
+        .await;
+        assert!(!result.success);
+        assert!(
+            result.message.contains("may still be running"),
+            "{}",
+            result.message
+        );
+        for _ in 0..50 {
+            if marker.exists() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(
+            marker.exists(),
+            "A timed-out elevated command must not be stopped or lose its output pipes"
+        );
+    }
+
+    #[tokio::test]
+    async fn filtered_lines_are_neither_streamed_nor_logged() {
+        let seen = Mutex::new(Vec::new());
+        let consumed = Mutex::new(Vec::new());
+        let sink = |line: &str| seen.lock().unwrap().push(line.to_string());
+        let filter = |line: &str| {
+            let status = line.starts_with("pmstatus:");
+            if status {
+                consumed.lock().unwrap().push(line.to_string());
+            }
+            status
+        };
+        let out = run_elevated_filtered(
+            "printf",
+            &["pmstatus:demo:10:Installing demo\\nplain\\n"],
+            AuthMethod::None,
+            Duration::from_secs(5),
+            &sink,
+            &filter,
+        )
+        .await;
+        assert!(out.success, "{}", out.message);
+        assert_eq!(
+            consumed.into_inner().unwrap(),
+            ["pmstatus:demo:10:Installing demo"]
+        );
+        let seen = seen.into_inner().unwrap();
+        assert!(seen.iter().any(|line| line == "plain"));
+        assert!(!seen.iter().any(|line| line.starts_with("pmstatus")));
+        assert!(
+            out.logs.contains("--- stdout ---\nplain\n--- stderr ---"),
+            "{}",
+            out.logs
+        );
+    }
+
+    #[tokio::test]
+    async fn unprivileged_failures_summarize_the_preferred_error_line() {
+        let out = run_elevated(
+            "sh",
+            &[
+                "-c",
+                "echo 'N: notice' >&2; echo 'E: real problem' >&2; exit 100",
+            ],
+            AuthMethod::None,
+            Duration::from_secs(5),
+            &|_| {},
+        )
+        .await;
+        assert!(!out.success);
+        assert_eq!(
+            out.message,
+            "Operation failed (exit Some(100)): E: real problem"
         );
     }
 }

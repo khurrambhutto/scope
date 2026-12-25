@@ -25,7 +25,7 @@ async fn install_then_uninstall_round_trip() {
     let plan = install::preview(&opened).await.unwrap();
     assert!(plan.move_source);
     install::revalidate(&plan).unwrap();
-    install::apply(&plan, &|line| println!("{line}"))
+    install::apply(&plan, &|line| println!("{line}"), &|_, _| {})
         .await
         .unwrap();
     assert!(!opened.exists(), "Gear Lever moves the opened file");
@@ -96,7 +96,7 @@ async fn detects_and_applies_a_published_update() {
         plan.update_source.is_some(),
         "fixture has no update information"
     );
-    install::apply(&plan, &|_| {}).await.unwrap();
+    install::apply(&plan, &|_| {}, &|_, _| {}).await.unwrap();
 
     let installed = |roots: &Roots| {
         let integration = managed::discover(roots).remove(&plan.destination).unwrap();

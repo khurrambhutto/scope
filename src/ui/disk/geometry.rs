@@ -1,18 +1,13 @@
 use std::f32::consts::TAU;
 
+use crate::domain::disk_usage::{DiskTree, NodeId};
+
 pub const CENTRE: f32 = 290.;
 pub const DESIGN_SIZE: f32 = 580.;
 pub const RING_RADII: [(f32, f32); 4] = [(100., 160.), (164., 212.), (216., 250.), (254., 272.)];
 pub const HUB_RADIUS: f32 = 90.;
 pub const SEGMENT_GAP: f32 = 2.4;
 pub const MIN_SPAN: f32 = 0.003;
-
-#[derive(Clone, Debug)]
-pub struct RingNode {
-    pub key: u64,
-    pub value: f64,
-    pub children: Vec<usize>,
-}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Arc {
@@ -25,7 +20,6 @@ pub struct Arc {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Segment {
     pub key: u64,
-    pub node: usize,
     pub depth: usize,
     pub sibling_index: usize,
     pub arc: Arc,
@@ -40,65 +34,33 @@ pub struct DrawArc {
     pub corner: f32,
 }
 
-pub fn layout(nodes: &[RingNode]) -> Vec<Segment> {
-    if nodes.is_empty() {
-        return Vec::new();
-    }
-    let mut memo = vec![None; nodes.len()];
-    let sizes: Vec<f64> = (0..nodes.len())
-        .map(|i| subtree_size(nodes, i, &mut memo))
-        .collect();
+pub fn layout(tree: &DiskTree, focus: NodeId) -> Vec<Segment> {
     let mut out = Vec::new();
-    place(nodes, &sizes, 0, 0., TAU, 0, &mut out);
+    if tree.nodes.get(focus as usize).is_some() {
+        place(tree, focus, 0., TAU, 0, &mut out);
+    }
     out
 }
 
-fn subtree_size(nodes: &[RingNode], i: usize, memo: &mut [Option<f64>]) -> f64 {
-    if let Some(size) = memo[i] {
-        return size;
-    }
-    let node = &nodes[i];
-    let size = if node.children.is_empty() {
-        if node.value.is_finite() {
-            node.value.max(0.)
-        } else {
-            0.
-        }
-    } else {
-        node.children
-            .iter()
-            .map(|&child| subtree_size(nodes, child, memo))
-            .sum()
-    };
-    memo[i] = Some(size);
-    size
-}
-
-fn place(
-    nodes: &[RingNode],
-    sizes: &[f64],
-    parent: usize,
-    a0: f32,
-    a1: f32,
-    depth: usize,
-    out: &mut Vec<Segment>,
-) {
-    if depth >= RING_RADII.len() || sizes[parent] <= 0. {
+fn place(tree: &DiskTree, parent: NodeId, a0: f32, a1: f32, depth: usize, out: &mut Vec<Segment>) {
+    // The walker already maintains subtree totals. Visit descendants only
+    // when their parent is wide enough to draw.
+    let node = tree.node(parent);
+    if depth >= RING_RADII.len() || node.bytes == 0 {
         return;
     }
     let (r0, r1) = RING_RADII[depth];
-    let total = sizes[parent];
+    let total = node.bytes as f64;
     let mut a = a0;
-    for (sibling_index, &child) in nodes[parent].children.iter().enumerate() {
-        let size = sizes[child];
+    for (sibling_index, &child) in node.children.iter().enumerate() {
+        let size = tree.node(child).bytes as f64;
         if size <= 0. {
             continue;
         }
         let b = a + (a1 - a0) * (size / total) as f32;
         if b - a > MIN_SPAN {
             out.push(Segment {
-                key: nodes[child].key,
-                node: child,
+                key: u64::from(child),
                 depth,
                 sibling_index,
                 arc: Arc {
@@ -108,7 +70,7 @@ fn place(
                     r1,
                 },
             });
-            place(nodes, sizes, child, a, b, depth + 1, out);
+            place(tree, child, a, b, depth + 1, out);
         }
         a = b;
     }
@@ -214,11 +176,26 @@ mod tests {
 
     use super::*;
 
-    fn node(key: u64, value: f64, children: Vec<usize>) -> RingNode {
-        RingNode {
-            key,
-            value,
+    use crate::domain::disk_usage::{tree::DiskNode, DiskCategory, NodeKind};
+
+    fn node(bytes: u64, children: Vec<NodeId>) -> DiskNode {
+        DiskNode {
+            name: "".into(),
+            parent: None,
             children,
+            bytes,
+            kind: NodeKind::Directory,
+            category: DiskCategory::Other,
+            owner: None,
+            rebuildable: false,
+            read_only: false,
+        }
+    }
+
+    fn tree(nodes: Vec<DiskNode>) -> DiskTree {
+        DiskTree {
+            nodes,
+            ..Default::default()
         }
     }
 
@@ -226,14 +203,14 @@ mod tests {
         (a - b).abs() < 1e-4
     }
 
-    fn sample_tree() -> Vec<RingNode> {
-        vec![
-            node(0, 0., vec![1, 2]),
-            node(1, 0., vec![3, 4]),
-            node(2, 1., vec![]),
-            node(3, 2., vec![]),
-            node(4, 1., vec![]),
-        ]
+    fn sample_tree() -> DiskTree {
+        tree(vec![
+            node(4, vec![1, 2]),
+            node(3, vec![3, 4]),
+            node(1, vec![]),
+            node(2, vec![]),
+            node(1, vec![]),
+        ])
     }
 
     fn by_key(segments: &[Segment], key: u64) -> &Segment {
@@ -242,7 +219,7 @@ mod tests {
 
     #[test]
     fn layout_is_proportional_to_value() {
-        let segments = layout(&sample_tree());
+        let segments = layout(&sample_tree(), 0);
         let a = by_key(&segments, 1).arc;
         let b = by_key(&segments, 2).arc;
         assert!(near(a.a1 - a.a0, TAU * 0.75), "A spans 3/4 of the ring");
@@ -256,7 +233,7 @@ mod tests {
 
     #[test]
     fn children_nest_inside_parent_arc() {
-        let segments = layout(&sample_tree());
+        let segments = layout(&sample_tree(), 0);
         let parent = by_key(&segments, 1).arc;
         let big = by_key(&segments, 3);
         let small = by_key(&segments, 4);
@@ -271,12 +248,8 @@ mod tests {
 
     #[test]
     fn zero_value_children_are_skipped() {
-        let tree = vec![
-            node(0, 0., vec![1, 2]),
-            node(1, 0., vec![]),
-            node(2, 5., vec![]),
-        ];
-        let segments = layout(&tree);
+        let tree = tree(vec![node(5, vec![1, 2]), node(0, vec![]), node(5, vec![])]);
+        let segments = layout(&tree, 0);
         assert_eq!(segments.len(), 1);
         assert_eq!(segments[0].key, 2);
         assert!(near(segments[0].arc.a1 - segments[0].arc.a0, TAU));
@@ -284,10 +257,10 @@ mod tests {
 
     #[test]
     fn spans_at_or_below_min_span_are_not_drawn() {
-        let count = |n: usize| {
-            let mut tree = vec![node(0, 0., (1..=n).collect())];
-            tree.extend((1..=n).map(|i| node(i as u64, 1., vec![])));
-            layout(&tree).len()
+        let count = |n: NodeId| {
+            let mut nodes = vec![node(n.into(), (1..=n).collect())];
+            nodes.extend((1..=n).map(|_| node(1, vec![])));
+            layout(&tree(nodes), 0).len()
         };
         assert_eq!(count(1500), 1500);
         assert_eq!(count(3000), 0);
@@ -295,9 +268,9 @@ mod tests {
 
     #[test]
     fn depth_is_capped_at_four_rings() {
-        let mut tree: Vec<RingNode> = (0..6).map(|i| node(i as u64, 1., vec![i + 1])).collect();
-        tree[5].children.clear();
-        let segments = layout(&tree);
+        let mut nodes: Vec<_> = (0..6).map(|i| node(1, vec![i + 1])).collect();
+        nodes[5].children.clear();
+        let segments = layout(&tree(nodes), 0);
         assert_eq!(segments.len(), RING_RADII.len());
         assert!(segments.iter().all(|s| s.depth < RING_RADII.len()));
         assert_eq!(segments.last().map(|s| s.depth), Some(3));
@@ -305,12 +278,12 @@ mod tests {
 
     #[test]
     fn empty_input_lays_out_nothing() {
-        assert!(layout(&[]).is_empty());
-        assert!(layout(&[node(0, 0., vec![])]).is_empty());
+        assert!(layout(&DiskTree::default(), 0).is_empty());
+        assert!(layout(&tree(vec![node(0, vec![])]), 0).is_empty());
     }
 
     fn sample_index() -> (Vec<Segment>, HitIndex) {
-        let segments = layout(&sample_tree());
+        let segments = layout(&sample_tree(), 0);
         let index = HitIndex::new(segments.iter().enumerate());
         (segments, index)
     }

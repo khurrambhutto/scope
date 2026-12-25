@@ -83,34 +83,31 @@ jobs:
           cp target/release/scope-gpui "$PKGDIR/usr/bin/scope"
           chmod 755 "$PKGDIR/usr/bin/scope"
           cp assets/scope-icon.svg "$PKGDIR/usr/share/icons/hicolor/scalable/apps/scope.svg"
-          cat > "$PKGDIR/usr/share/applications/scope.desktop" << 'EOF'
-          [Desktop Entry]
-          Name=Scope
-          GenericName=App Manager
-          Comment=See, update, and uninstall every app on Linux in one place
-          Keywords=apps;packages;uninstall;update;apt;snap;flatpak;appimage;
-          Exec=/usr/bin/scope %f
-          Icon=scope
-          Terminal=false
-          Type=Application
-          Categories=Utility;System;PackageManager;
-          MimeType=application/vnd.debian.binary-package;application/x-deb;application/vnd.appimage;application/x-iso9660-appimage;
-          EOF
+          DESKTOP="$PKGDIR/usr/share/applications/scope.desktop"
+          sed 's|^Exec=scope-gpui %f$|Exec=/usr/bin/scope %f|' assets/scope.desktop > "$DESKTOP"
+          grep -Fx 'Exec=/usr/bin/scope %f' "$DESKTOP"
+          # Resolve the runtime libraries against the Ubuntu release used for the build.
+          mkdir -p pkg/debian
+          printf 'Source: scope\n\nPackage: scope\nArchitecture: amd64\n' > pkg/debian/control
+          LIBS="$(cd pkg && dpkg-shlibdeps -O "scope_${VERSION}_amd64/usr/bin/scope")"
+          test -n "${LIBS#shlibs:Depends=}"
           cat > "$PKGDIR/DEBIAN/control" << EOF
           Package: scope
           Version: ${VERSION}
           Section: utils
           Priority: optional
           Architecture: amd64
+          Depends: ${LIBS#shlibs:Depends=}, curl, squashfs-tools
           Maintainer: Scope Maintainers
           Description: Scope for Linux: see, update, and uninstall every app in one place.
            Unifies APT, Snap, Flatpak, and AppImage with preview-first operations.
           EOF
           echo "Scope ${VERSION}" > "$PKGDIR/usr/share/doc/scope/changelog"
-          dpkg-deb --build "$PKGDIR"
-          ls -la ./*.deb pkg/*.deb 2>/dev/null || true
-          mv "$PKGDIR.deb" "scope_${VERSION}_amd64.deb"
-          ls -la scope_${VERSION}_amd64.deb
+          DEB="scope_${VERSION}_amd64.deb"
+          dpkg-deb --root-owner-group --build "$PKGDIR" "$DEB"
+          test "$(dpkg-deb -f "$DEB" Version)" = "$VERSION"
+          test "$(dpkg-deb -f "$DEB" Architecture)" = amd64
+          dpkg-deb --fsys-tarfile "$DEB" | tar --numeric-owner -tvf - | awk '$2 != "0/0" { exit 1 }'
 
       - name: Build AppImage
         run: |
@@ -134,6 +131,8 @@ jobs:
           test -x "$APPDIR/AppRun"
           test -f "$APPDIR/.DirIcon"
           test -f "$APPDIR/scope.desktop"
+          test -x "$APPDIR/usr/bin/scope-gpui"
+          grep -Fx "X-AppImage-Version=${GITHUB_REF_NAME#v}" "$APPDIR/scope.desktop"
           file "$APPDIR/.DirIcon" | grep -F 'PNG image data, 256 x 256'
 
       - name: Sign release checksums
@@ -153,6 +152,14 @@ jobs:
           minisign -V -p "$RUNNER_TEMP/scope-minisign.pub" -m SHA256SUMS -x SHA256SUMS.minisig
           sha256sum --check SHA256SUMS
 
+      - name: Select release notes
+        id: notes
+        run: |
+          notes=".github/release-notes/$GITHUB_REF_NAME.md"
+          if test -s "$notes"; then
+            echo "path=$notes" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Upload to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -160,7 +167,9 @@ jobs:
           tag_name: ${{ github.ref_name }}
           draft: false
           prerelease: false
-          generate_release_notes: true
+          body_path: ${{ steps.notes.outputs.path }}
+          generate_release_notes: ${{ steps.notes.outputs.path == '' }}
+          fail_on_unmatched_files: true
           files: |
             scope_*_amd64.deb
             Scope-*-x86_64.AppImage

@@ -6,7 +6,7 @@ use tokio::task::JoinSet;
 async fn profile_live_scan() {
     let mut tasks = JoinSet::new();
     let start = std::time::Instant::now();
-    for scanner in scanners() {
+    for scanner in scanners(Default::default()) {
         tasks.spawn(async move {
             let start = std::time::Instant::now();
             let source = scanner.source();
@@ -42,7 +42,8 @@ async fn profile_live_scan() {
             packages.len()
         );
     })
-    .await;
+    .await
+    .unwrap();
     assert_eq!(inventory_identity, identities(&packages));
     println!(
         "full scan: {:?}, {} packages",

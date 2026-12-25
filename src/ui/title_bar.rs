@@ -15,6 +15,7 @@ pub(super) fn title_bar(
     navigation: impl IntoElement,
     corner_radius: Pixels,
     on_settings: impl Fn(&gpui_kit::ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+    closable: bool,
 ) -> impl IntoElement {
     div()
         .id("titlebar")
@@ -33,26 +34,7 @@ pub(super) fn title_bar(
                 window.start_window_move();
             }
         })
-        .child(
-            div()
-                .flex_1()
-                .min_w(px(120.))
-                .flex()
-                .items_center()
-                .gap(px(8.))
-                .child(
-                    img(ImageSource::Resource(Resource::Embedded(LOGO.into())))
-                        .size(px(28.))
-                        .flex_none(),
-                )
-                .child(
-                    div()
-                        .text_size(px(16.))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(text())
-                        .child("Scope"),
-                ),
-        )
+        .child(brand().flex_1().min_w(px(120.)))
         .child(
             div()
                 .id("titlebar-navigation")
@@ -107,16 +89,86 @@ pub(super) fn title_bar(
                     px(0.),
                     |window| window.zoom_window(),
                 ))
-                .child(window_control_button(
-                    "win-close",
-                    ICON_CLOSE,
-                    WindowControlArea::Close,
-                    danger(),
-                    crate::theme::on_accent(),
-                    corner_radius,
-                    |window| window.remove_window(),
-                )),
+                .child(close_button(corner_radius, closable)),
         )
+}
+
+/// Title bar for small single-purpose windows: brand and close only.
+pub(super) fn compact_title_bar(corner_radius: Pixels, closable: bool) -> impl IntoElement {
+    div()
+        .id("titlebar")
+        .relative()
+        .flex_none()
+        .h(px(56.))
+        .px(px(16.))
+        .flex()
+        .items_center()
+        .window_control_area(WindowControlArea::Drag)
+        .on_mouse_down(MouseButton::Left, |_event, window, _cx| {
+            window.start_window_move();
+        })
+        .child(brand())
+        .child(
+            div()
+                .absolute()
+                .top_0()
+                .right_0()
+                .child(close_button(corner_radius, closable)),
+        )
+}
+
+fn brand() -> gpui_kit::Div {
+    div()
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .child(
+            img(ImageSource::Resource(Resource::Embedded(LOGO.into())))
+                .size(px(28.))
+                .flex_none(),
+        )
+        .child(
+            div()
+                .text_size(px(16.))
+                .font_weight(FontWeight::BOLD)
+                .text_color(text())
+                .child("Scope"),
+        )
+}
+
+/// Close stays inert while an operation runs, so it remains visible until it
+/// finishes.
+fn close_button(corner_radius: Pixels, closable: bool) -> impl IntoElement {
+    if closable {
+        return window_control_button(
+            "win-close",
+            ICON_CLOSE,
+            WindowControlArea::Close,
+            danger(),
+            crate::theme::on_accent(),
+            corner_radius,
+            |window| window.remove_window(),
+        )
+        .into_any_element();
+    }
+    div()
+        .id("win-close-disabled")
+        .on_mouse_down(MouseButton::Left, |_event, _window, cx| {
+            cx.stop_propagation();
+        })
+        .w(px(46.))
+        .h(px(36.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            svg()
+                .path(ICON_CLOSE)
+                .size(px(13.))
+                .flex_none()
+                .text_color(crate::theme::text_disabled()),
+        )
+        .into_any_element()
 }
 
 pub(super) fn window_control_button(

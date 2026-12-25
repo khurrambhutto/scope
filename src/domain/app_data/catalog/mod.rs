@@ -159,7 +159,12 @@ pub(super) fn known(pkg: &InstalledPackage) -> Option<&'static Rule> {
 }
 
 pub(super) fn identities(pkg: &InstalledPackage) -> Vec<String> {
-    let mut names = vec![pkg.package_id.to_lowercase()];
+    let id = if pkg.source == PackageSource::Apt {
+        crate::domain::apt::base_name(&pkg.package_id)
+    } else {
+        &pkg.package_id
+    };
+    let mut names = vec![id.to_lowercase()];
     if let Some(app) = &pkg.appimage_installation {
         if let Some(stem) = app.path.file_stem().and_then(|s| s.to_str()) {
             names.push(normalize(stem));

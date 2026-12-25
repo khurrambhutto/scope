@@ -6,7 +6,7 @@ use super::{
     targets::{Discovery, Target},
     DetailEffect,
 };
-use crate::domain::{package::InstalledPackage, system::capture_stdout};
+use crate::domain::{package::InstalledPackage, system::capture_stdout_env};
 use anyhow::{bail, Result};
 
 pub(super) async fn discover(pkg: &InstalledPackage) -> Result<Discovery> {
@@ -22,15 +22,22 @@ pub(super) async fn discover(pkg: &InstalledPackage) -> Result<Discovery> {
     let file_args = ["--listfiles", name];
     let config_args = ["--show", "--showformat=${Conffiles}", name];
     let (files, configs) = tokio::join!(
-        capture_stdout("dpkg-query", &file_args, Duration::from_secs(5)),
-        capture_stdout("dpkg-query", &config_args, Duration::from_secs(5)),
+        capture_stdout_env(
+            "dpkg-query",
+            &file_args,
+            &[("LC_ALL", "C")],
+            Duration::from_secs(5)
+        ),
+        capture_stdout_env(
+            "dpkg-query",
+            &config_args,
+            &[("LC_ALL", "C")],
+            Duration::from_secs(5)
+        ),
     );
     let files = files.map_err(|_| anyhow::anyhow!("Package-owned files could not be read"))?;
     let configs = configs
         .map_err(|_| anyhow::anyhow!("Package configuration ownership could not be read"))?;
-    if files.contains("[scope] output truncated") || configs.contains("[scope] output truncated") {
-        bail!("Package metadata exceeds the inspection limit");
-    }
     tokio::task::spawn_blocking(move || group_files(&files, &configs)).await?
 }
 

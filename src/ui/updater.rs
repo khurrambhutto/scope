@@ -18,6 +18,9 @@ pub enum UpdaterStatus {
     Checking,
     Dismissed,
     UpToDate,
+    CheckFailed {
+        message: String,
+    },
     Available(UpdateCheck),
     Installing {
         check: UpdateCheck,
@@ -300,6 +303,22 @@ mod tests {
             confirming: false,
         };
         assert!(!ui.show_banner());
+    }
+
+    #[test]
+    fn check_failures_stay_in_settings_and_install_failures_stay_visible() {
+        let mut ui = UpdaterUi {
+            status: UpdaterStatus::CheckFailed {
+                message: "Offline".into(),
+            },
+            confirming: false,
+        };
+        assert!(!ui.show_banner());
+        assert!(ui.available().is_none());
+        ui.status = UpdaterStatus::Error {
+            message: "Install failed".into(),
+        };
+        assert!(ui.show_banner());
     }
 
     #[test]

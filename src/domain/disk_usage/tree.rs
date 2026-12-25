@@ -1,5 +1,6 @@
 use std::cmp::Reverse;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::classify::DiskCategory;
 
@@ -15,14 +16,14 @@ pub enum NodeKind {
 
 #[derive(Clone, Debug)]
 pub struct DiskNode {
-    pub name: String,
+    pub name: Arc<str>,
     pub parent: Option<NodeId>,
     pub children: Vec<NodeId>,
     pub bytes: u64,
     pub kind: NodeKind,
     pub category: DiskCategory,
     pub rebuildable: bool,
-    pub owner: Option<String>,
+    pub owner: Option<Arc<str>>,
     pub read_only: bool,
 }
 
@@ -36,6 +37,34 @@ pub struct DiskTree {
 }
 
 impl DiskTree {
+    pub fn category_totals(&self) -> Vec<(DiskCategory, u64)> {
+        let mut sums = [0u64; DiskCategory::ALL.len()];
+        for node in &self.nodes {
+            let children = node.children.iter().fold(0u64, |sum, &child| {
+                sum.saturating_add(self.node(child).bytes)
+            });
+            let own = node.bytes.saturating_sub(children);
+            if let Some(index) = DiskCategory::ALL.iter().position(|&c| c == node.category) {
+                sums[index] = sums[index].saturating_add(own);
+            }
+        }
+        let mut totals: Vec<(DiskCategory, u64)> = DiskCategory::ALL
+            .iter()
+            .copied()
+            .zip(sums)
+            .filter(|&(_, bytes)| bytes > 0)
+            .collect();
+        totals.sort_by_key(|&(category, bytes)| {
+            let tail = matches!(category, DiskCategory::System | DiskCategory::Other);
+            (
+                tail,
+                category == DiskCategory::Other,
+                std::cmp::Reverse(bytes),
+            )
+        });
+        totals
+    }
+
     pub fn node(&self, id: NodeId) -> &DiskNode {
         &self.nodes[id as usize]
     }
@@ -55,7 +84,7 @@ impl DiskTree {
             PathBuf::from("/")
         };
         for &c in &chain[anchor + 1..] {
-            path.push(&self.node(c).name);
+            path.push(self.node(c).name.as_ref());
         }
         Some(path)
     }
@@ -82,7 +111,7 @@ impl Builder {
     pub(super) fn new() -> Self {
         Self {
             nodes: vec![DiskNode {
-                name: "Disk".to_string(),
+                name: "Disk".into(),
                 parent: None,
                 children: Vec::new(),
                 bytes: 0,
@@ -124,40 +153,43 @@ impl Builder {
         }
     }
 
-    pub(super) fn pruned(&self, max_depth: usize, home_path: &Path) -> DiskTree {
-        let mut source: Vec<NodeId> = vec![0];
-        let mut depths: Vec<usize> = vec![0];
-        let mut out: Vec<DiskNode> = vec![shallow_copy(&self.nodes[0], None)];
-        let mut home = None;
-        let mut system = None;
-        let mut i = 0;
-        while i < source.len() {
-            if depths[i] < max_depth {
-                let old = source[i];
-                for &child in &self.nodes[old as usize].children {
-                    let new = out.len() as NodeId;
+    // Keep the copy separate from finish so workers can resume before sorting.
+    pub(super) fn pruned(&self, max_depth: usize) -> Self {
+        let mut snapshot = Self {
+            nodes: vec![shallow_copy(&self.nodes[0], None)],
+            home: None,
+            system: None,
+        };
+        let mut source = vec![0];
+        let mut level_start = 0;
+        for depth in 0..max_depth {
+            let level_end = source.len();
+            if level_start == level_end {
+                break;
+            }
+            for parent in level_start..level_end {
+                let children = &self.nodes[source[parent] as usize].children;
+                if depth + 1 < max_depth {
+                    source.extend_from_slice(children);
+                }
+                let first = snapshot.nodes.len() as NodeId;
+                for &child in children {
+                    let id = snapshot.push(shallow_copy(
+                        &self.nodes[child as usize],
+                        Some(parent as NodeId),
+                    ));
                     if Some(child) == self.home {
-                        home = Some(new);
+                        snapshot.home = Some(id);
                     }
                     if Some(child) == self.system {
-                        system = Some(new);
+                        snapshot.system = Some(id);
                     }
-                    out.push(shallow_copy(&self.nodes[child as usize], Some(i as NodeId)));
-                    out[i].children.push(new);
-                    source.push(child);
-                    depths.push(depths[i] + 1);
                 }
+                snapshot.nodes[parent].children = (first..snapshot.nodes.len() as NodeId).collect();
             }
-            i += 1;
+            level_start = level_end;
         }
-        sort_children(&mut out);
-        DiskTree {
-            nodes: out,
-            root: 0,
-            home,
-            system,
-            home_path: home_path.to_path_buf(),
-        }
+        snapshot
     }
 
     pub(super) fn finish(mut self, home_path: &Path) -> DiskTree {
@@ -199,7 +231,7 @@ mod tests {
 
     fn node(name: &str, parent: Option<NodeId>, kind: NodeKind, bytes: u64) -> DiskNode {
         DiskNode {
-            name: name.to_string(),
+            name: name.into(),
             parent,
             children: Vec::new(),
             bytes,
@@ -278,10 +310,10 @@ mod tests {
     #[test]
     fn pruned_keeps_depth_and_remaps_anchors() {
         let b = sample();
-        let tree = b.pruned(1, Path::new("/home/tester"));
+        let tree = b.pruned(1).finish(Path::new("/home/tester"));
         assert_eq!(tree.nodes.len(), 3, "root, home and system only");
         let home = tree.home.map(|id| tree.node(id));
-        assert_eq!(home.map(|n| n.name.as_str()), Some("Home"));
+        assert_eq!(home.map(|n| n.name.as_ref()), Some("Home"));
         assert_eq!(home.map(|n| n.bytes), Some(50));
         assert!(tree.node(tree.home.unwrap_or(0)).children.is_empty());
         assert_eq!(tree.node(tree.system.unwrap_or(0)).bytes, 7);
@@ -293,18 +325,18 @@ mod tests {
 
     #[test]
     fn pruned_children_are_sorted_and_parents_are_remapped() {
-        let tree = sample().pruned(3, Path::new("/home/tester"));
+        let tree = sample().pruned(3).finish(Path::new("/home/tester"));
         let home = tree.home.unwrap_or(0);
         let names: Vec<&str> = tree
             .node(home)
             .children
             .iter()
-            .map(|&c| tree.node(c).name.as_str())
+            .map(|&c| tree.node(c).name.as_ref())
             .collect();
         assert_eq!(names, vec!["big", "small"]);
         let deep = tree.node(home).children[0];
         let deep_leaf = tree.node(deep).children[0];
-        assert_eq!(tree.node(deep_leaf).name, "deep");
+        assert_eq!(tree.node(deep_leaf).name.as_ref(), "deep");
         assert_eq!(tree.node(deep_leaf).parent, Some(deep));
         assert_eq!(
             tree.path(deep_leaf),

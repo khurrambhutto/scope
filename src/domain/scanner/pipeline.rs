@@ -1,4 +1,5 @@
 use super::*;
+use anyhow::Context as _;
 use futures::FutureExt;
 use std::collections::HashMap;
 use tokio::task::JoinSet;
@@ -15,11 +16,16 @@ pub(super) async fn scan_sources(
     scanners: Vec<Box<dyn Scanner>>,
     desktop: tokio::task::JoinHandle<DesktopIndex>,
     on_inventory: impl FnOnce((Vec<InstalledPackage>, ScanAvailability)),
-) -> (Vec<InstalledPackage>, ScanAvailability) {
-    let desktop =
-        async move { std::sync::Arc::new(desktop.await.unwrap_or_else(|_| DesktopIndex::empty())) }
-            .boxed()
-            .shared();
+) -> Result<(Vec<InstalledPackage>, ScanAvailability)> {
+    let expected = scanners.len();
+    let desktop = async move {
+        desktop
+            .await
+            .map(std::sync::Arc::new)
+            .map_err(std::sync::Arc::new)
+    }
+    .boxed()
+    .shared();
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let mut join = JoinSet::new();
     for scanner in scanners {
@@ -39,7 +45,7 @@ pub(super) async fn scan_sources(
                 warning: Some(scan_error_message(&error)),
             });
             if succeeded {
-                let desktop = desktop.await;
+                let desktop = desktop.await?;
                 if let Err(error) = scanner.scan_desktop_apps(&mut report, &desktop).await {
                     let message = format!("Desktop app discovery failed: {error}");
                     report.warning = Some(match report.warning.take() {
@@ -87,12 +93,12 @@ pub(super) async fn scan_sources(
                     });
                 }
             }
-            ScanOutcome {
+            Ok::<_, anyhow::Error>(ScanOutcome {
                 source,
                 available,
                 packages: report.packages,
                 error: report.warning,
-            }
+            })
         });
     }
     drop(tx);
@@ -100,8 +106,14 @@ pub(super) async fn scan_sources(
     while let Some(inventory) = rx.recv().await {
         inventories.push(inventory);
     }
-    let desktop = desktop.await;
-    let (mut packages, mut availability) = merge(inventories, desktop).await;
+    let desktop = desktop
+        .await
+        .context("Desktop discovery stopped unexpectedly")?;
+    anyhow::ensure!(
+        inventories.len() == expected,
+        "A package scanner stopped before publishing its inventory"
+    );
+    let (mut packages, mut availability) = merge(inventories, desktop).await?;
     for package in &mut packages {
         if matches!(
             package.source,
@@ -122,9 +134,7 @@ pub(super) async fn scan_sources(
         .map(|(index, package)| (package.key.clone(), index))
         .collect();
     while let Some(result) = join.join_next().await {
-        let Ok(outcome) = result else {
-            continue;
-        };
+        let outcome = result.context("A package scanner stopped unexpectedly")??;
         set_source_availability(&mut availability, &outcome);
         for checked in outcome.packages {
             let Some(&index) = package_indexes.get(&checked.key) else {
@@ -142,21 +152,22 @@ pub(super) async fn scan_sources(
             }
         }
     }
-    (packages, availability)
+    Ok((packages, availability))
 }
 
 async fn merge(
     outcomes: Vec<ScanOutcome>,
     desktop: std::sync::Arc<DesktopIndex>,
-) -> (Vec<InstalledPackage>, ScanAvailability) {
+) -> Result<(Vec<InstalledPackage>, ScanAvailability)> {
     let mut merged: Vec<InstalledPackage> = Vec::new();
     let mut availability = ScanAvailability::default();
     for outcome in outcomes {
+        availability.incomplete_inventory |= outcome.error.is_some();
         set_source_availability(&mut availability, &outcome);
         merged.extend(outcome.packages);
     }
 
-    let (merged, availability) = tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(move || {
         for pkg in merged.iter_mut() {
             enrich(pkg, &desktop);
         }
@@ -171,9 +182,7 @@ async fn merge(
         (merged, availability)
     })
     .await
-    .unwrap_or_else(|_| (Vec::new(), ScanAvailability::default()));
-
-    (merged, availability)
+    .context("Package enrichment stopped unexpectedly")
 }
 
 fn set_source_availability(availability: &mut ScanAvailability, outcome: &ScanOutcome) {
@@ -196,6 +205,7 @@ fn set_source_availability(availability: &mut ScanAvailability, outcome: &ScanOu
         }
         PackageSource::AppImage => {
             availability.appimage = outcome.available;
+            availability.appimage_error = outcome.error.clone();
             availability.appimage_dirs = appimage::search_directories();
         }
         PackageSource::Steam => {
@@ -235,6 +245,48 @@ mod tests {
     use super::*;
     use std::sync::Arc;
     use tokio::sync::{oneshot, Notify};
+
+    #[tokio::test]
+    async fn failed_desktop_task_does_not_publish_an_empty_replacement() {
+        let error = scan_sources(
+            vec![Box::new(DesktopInventory)],
+            tokio::task::spawn_blocking(|| panic!("broken desktop index")),
+            |_| panic!("must keep the previous inventory"),
+        )
+        .await
+        .unwrap_err();
+        assert!(error.to_string().contains("Desktop discovery"));
+    }
+
+    struct BrokenScanner;
+    impl Scanner for BrokenScanner {
+        fn source(&self) -> PackageSource {
+            PackageSource::Snap
+        }
+        fn is_available(&self) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
+            Box::pin(async { true })
+        }
+        fn scan(&self) -> Pin<Box<dyn Future<Output = Result<ScanReport>> + Send + '_>> {
+            Box::pin(async { panic!("scanner stopped") })
+        }
+    }
+
+    #[tokio::test]
+    async fn missing_inventory_does_not_publish_or_wait_for_update_checks() {
+        let scan = scan_sources(
+            vec![
+                Box::new(BrokenScanner),
+                Box::new(GatedUpdates(Arc::new(Notify::new()))),
+            ],
+            tokio::task::spawn_blocking(DesktopIndex::empty),
+            |_| panic!("must keep the previous inventory"),
+        );
+        let error = tokio::time::timeout(std::time::Duration::from_secs(2), scan)
+            .await
+            .unwrap()
+            .unwrap_err();
+        assert!(error.to_string().contains("before publishing"));
+    }
 
     struct DesktopInventory;
     impl Scanner for DesktopInventory {
@@ -285,7 +337,9 @@ mod tests {
                     .contains("partial ownership failure"));
             },
         )
-        .await;
+        .await
+        .unwrap();
+        assert!(availability.incomplete_inventory);
         assert!(packages[0].has_update);
         assert!(availability
             .apt_error
@@ -349,7 +403,9 @@ mod tests {
             assert!(availability.cargo);
             release.notify_one();
         };
-        let ((packages, availability), ()) = tokio::join!(scan, controller);
+        let (result, ()) = tokio::join!(scan, controller);
+        let (packages, availability) = result.unwrap();
+        assert!(!availability.incomplete_inventory);
         let fixture = packages.iter().find(|p| p.package_id == "fixture").unwrap();
         assert_eq!(fixture.update_version.as_deref(), Some("2.0.0"));
         assert!(fixture.has_update);
@@ -410,7 +466,9 @@ mod tests {
                 );
             },
         )
-        .await;
+        .await
+        .unwrap();
+        assert!(final_state.incomplete_inventory);
         assert!(final_state.apt);
         assert_eq!(
             final_state.apt_error.as_deref(),
@@ -479,7 +537,8 @@ mod tests {
                     published_count = packages.len();
                 },
             )
-            .await;
+            .await
+            .unwrap();
 
             assert_eq!(published_count, 1);
             assert!(availability.cargo);
@@ -557,7 +616,8 @@ mod tests {
             tokio::task::spawn_blocking(DesktopIndex::empty),
             |_| {},
         )
-        .await;
+        .await
+        .unwrap();
 
         let package = packages.iter().find(|p| p.name == "Tool").unwrap();
         let installation = package.appimage_installation.as_ref().unwrap();

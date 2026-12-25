@@ -337,30 +337,6 @@ fn lookup_in_pixmaps_at(icon_name: &str, pixmaps: &Path) -> Option<PathBuf> {
     None
 }
 
-#[allow(dead_code)]
-pub fn mime_for_path(path: &str) -> &'static str {
-    let lower = path.to_lowercase();
-    if lower.ends_with(".png") {
-        "image/png"
-    } else if lower.ends_with(".svg") || lower.ends_with(".svgz") {
-        "image/svg+xml"
-    } else if lower.ends_with(".xpm") {
-        "image/x-xpixmap"
-    } else if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
-        "image/jpeg"
-    } else if lower.ends_with(".ico") {
-        "image/x-icon"
-    } else if lower.ends_with(".webp") {
-        "image/webp"
-    } else if lower.ends_with(".gif") {
-        "image/gif"
-    } else if lower.ends_with(".bmp") {
-        "image/bmp"
-    } else {
-        "application/octet-stream"
-    }
-}
-
 pub fn icon_url(path: &Path) -> String {
     let encoded = percent_encode_path(&path.to_string_lossy());
     format!("scope-icon://localhost{encoded}")
@@ -484,14 +460,6 @@ mod tests {
             url,
             "scope-icon://localhost/usr/share/icons/a%20b/firefox.svg"
         );
-    }
-
-    #[test]
-    fn mime_table_covers_common_formats() {
-        assert_eq!(mime_for_path("x.PNG"), "image/png");
-        assert_eq!(mime_for_path("icon.svg"), "image/svg+xml");
-        assert_eq!(mime_for_path("icon.xpm"), "image/x-xpixmap");
-        assert_eq!(mime_for_path("icon.unknown"), "application/octet-stream");
     }
 
     #[test]

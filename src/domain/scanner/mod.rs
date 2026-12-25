@@ -25,7 +25,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "runs the live package managers; run with `cargo test -- --ignored`"]
     async fn scan_all_runs_on_live_system() {
-        let (pkgs, avail) = scan_all().await;
+        let (pkgs, avail) = scan_all_with_inventory(|_| {}).await.unwrap();
         assert!(
             pkgs.iter().all(|p| !p.key.is_empty()),
             "every package needs a key"
@@ -90,6 +90,34 @@ mod tests {
         pkg.name = "firefox".into();
         enrich(&mut pkg, &index);
         assert_eq!(pkg.display_name.as_deref(), Some("Firefox"));
+    }
+
+    #[test]
+    fn inventory_limit_notice_uses_plain_language() {
+        let error = crate::domain::system::SystemError::OutputLimit {
+            program: "dpkg-query".into(),
+            stream: "stdout",
+            limit: 2 * 1024 * 1024,
+        };
+        assert_eq!(
+            scan_error_message(&error.into()),
+            "The package list was too large to read in full."
+        );
+    }
+
+    #[test]
+    fn failed_commands_show_readable_exit_statuses() {
+        for (exit_code, expected) in [
+            (Some(1), "snap exited with status 1."),
+            (None, "snap stopped unexpectedly."),
+        ] {
+            let error = crate::domain::system::SystemError::NonZero {
+                program: "snap".into(),
+                exit_code,
+                stderr: String::new(),
+            };
+            assert_eq!(scan_error_message(&error.into()), expected);
+        }
     }
 
     #[test]
@@ -213,9 +241,11 @@ impl ScanReport {
     }
 }
 
-fn scanners() -> Vec<Box<dyn Scanner>> {
+fn scanners(
+    files: std::sync::Arc<crate::domain::package_files::PackageFiles>,
+) -> Vec<Box<dyn Scanner>> {
     vec![
-        Box::new(apt::AptScanner),
+        Box::new(apt::AptScanner::new(files)),
         Box::new(dnf::DnfScanner),
         Box::new(snap::SnapScanner),
         Box::new(flatpak::FlatpakScanner),
@@ -230,18 +260,18 @@ fn scanners() -> Vec<Box<dyn Scanner>> {
     ]
 }
 
-#[cfg(test)]
-pub async fn scan_all() -> (Vec<InstalledPackage>, ScanAvailability) {
-    scan_all_with_inventory(|_| {}).await
-}
-
 pub async fn scan_all_with_inventory(
     on_inventory: impl FnOnce((Vec<InstalledPackage>, ScanAvailability)),
-) -> (Vec<InstalledPackage>, ScanAvailability) {
-    let desktop = tokio::task::spawn_blocking(|| {
-        DesktopIndex::from_apps(crate::domain::desktop_entries::discover_desktop_apps())
+) -> Result<(Vec<InstalledPackage>, ScanAvailability)> {
+    let files = std::sync::Arc::default();
+    let sources = scanners(std::sync::Arc::clone(&files));
+    let desktop = tokio::task::spawn_blocking(move || {
+        DesktopIndex::with_files(
+            crate::domain::desktop_entries::discover_desktop_apps(),
+            files,
+        )
     });
-    pipeline::scan_sources(scanners(), desktop, on_inventory).await
+    pipeline::scan_sources(sources, desktop, on_inventory).await
 }
 
 fn kind_rank(k: AppKind) -> u8 {
@@ -260,11 +290,16 @@ fn scan_error_message(error: &anyhow::Error) -> String {
         Some(crate::domain::system::SystemError::Spawn { program, .. }) => {
             format!("could not run {program}")
         }
+        Some(crate::domain::system::SystemError::OutputLimit {
+            stream: "stdout", ..
+        }) => "The package list was too large to read in full.".into(),
         Some(crate::domain::system::SystemError::NonZero {
             program, exit_code, ..
-        }) => {
-            format!("{program} exited with {exit_code:?}")
-        }
+        }) => match exit_code {
+            Some(code) => format!("{program} exited with status {code}."),
+            None => format!("{program} stopped unexpectedly."),
+        },
+        Some(other) => other.to_string(),
         None => error.to_string(),
     }
 }
@@ -303,6 +338,8 @@ fn enrich(pkg: &mut InstalledPackage, desktop: &DesktopIndex) {
 
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct ScanAvailability {
+    #[serde(skip)]
+    pub incomplete_inventory: bool,
     #[serde(default)]
     pub uv: bool,
     #[serde(default)]
@@ -344,5 +381,7 @@ pub struct ScanAvailability {
     pub steam_error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub jetbrains_toolbox_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub appimage_error: Option<String>,
     pub appimage_dirs: Vec<String>,
 }

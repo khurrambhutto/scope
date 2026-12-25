@@ -1,11 +1,12 @@
-use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
+use super::apt_progress::{self, AptStatus};
+use super::deb_archive::{self, Archive};
 use super::{
     apt_transaction, probe, AuthMethod, Operation, OperationPlan, OperationResult, OperationTarget,
     PlanStep,
@@ -14,12 +15,24 @@ use crate::domain::{package::PackageSource, safety, system};
 
 const QUERY_TIMEOUT: Duration = Duration::from_secs(30);
 const INSTALL_TIMEOUT: Duration = Duration::from_secs(30 * 60);
-const MAX_ARCHIVE_BYTES: u64 = 8 * 1024 * 1024 * 1024;
+
+/// Keeps modified configuration files without prompting (stdin is closed),
+/// and waits for another package manager instead of failing at once.
+pub const APT_NONINTERACTIVE_OPTIONS: [&str; 6] = [
+    "-o",
+    "Dpkg::Options::=--force-confdef",
+    "-o",
+    "Dpkg::Options::=--force-confold",
+    "-o",
+    "DPkg::Lock::Timeout=300",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DebInstallPlan {
     pub source: PathBuf,
     pub sha256: String,
+    /// dpkg's `${binary:Package}` identity: bare for native and
+    /// architecture-independent packages, `name:arch` for foreign ones.
     pub package_id: String,
     pub version: String,
     pub architecture: String,
@@ -30,58 +43,6 @@ pub struct DebInstallPlan {
     pub size_bytes: u64,
     #[serde(default)]
     pub changes: Vec<String>,
-}
-
-struct Archive {
-    _directory: tempfile::TempDir,
-    path: PathBuf,
-    sha256: String,
-}
-
-impl Archive {
-    fn copy(source: &Path) -> Result<Self> {
-        if !source.is_absolute() || !std::fs::symlink_metadata(source)?.file_type().is_file() {
-            bail!("Open a regular .deb file, not a symlink or directory.");
-        }
-        let input = std::fs::File::open(source)?;
-        if input.metadata()?.len() > MAX_ARCHIVE_BYTES {
-            bail!("The Debian archive exceeds the 8 GiB inspection limit.");
-        }
-        let directory = tempfile::Builder::new().prefix("scope-deb-").tempdir()?;
-        let path = directory.path().join("package.deb");
-        let mut output = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)?;
-        let mut hash = Sha256::new();
-        let mut input = input.take(MAX_ARCHIVE_BYTES + 1);
-        let mut bytes = 0_u64;
-        let mut buffer = [0_u8; 64 * 1024];
-        loop {
-            let count = input.read(&mut buffer)?;
-            if count == 0 {
-                break;
-            }
-            bytes += count as u64;
-            if bytes > MAX_ARCHIVE_BYTES {
-                bail!("The Debian archive exceeds the inspection limit.");
-            }
-            hash.update(&buffer[..count]);
-            output.write_all(&buffer[..count])?;
-        }
-        output.sync_all()?;
-        Ok(Self {
-            _directory: directory,
-            path,
-            sha256: format!("{:x}", hash.finalize()),
-        })
-    }
-
-    fn argument(&self) -> Result<&str> {
-        self.path
-            .to_str()
-            .context("The temporary package path is not UTF-8")
-    }
 }
 
 async fn query(program: &str, args: &[&str]) -> Result<String> {
@@ -128,26 +89,88 @@ fn ensure_allowed(package: &str) -> Result<()> {
     Ok(())
 }
 
-async fn installed_version(package: &str) -> Result<Option<String>> {
-    let state = probe::probe_package(PackageSource::Apt, package, None).await?;
-    if !state.present {
-        return Ok(None);
+/// Resolves dpkg's `${binary:Package}` identity for an archive. Native and
+/// `all` packages keep their bare name; architectures enabled with
+/// `dpkg --add-architecture` are qualified. Anything else is rejected.
+fn package_identity(name: &str, architecture: &str, host: &str, foreign: &str) -> Result<String> {
+    let host = host.trim();
+    if architecture == "all" || architecture == host {
+        return Ok(name.into());
     }
-    Ok(Some(
-        state
-            .version
-            .filter(|v| !v.trim().is_empty())
-            .context("Cannot verify the installed version")?,
-    ))
+    if foreign.lines().any(|line| line.trim() == architecture) {
+        return Ok(format!("{name}:{architecture}"));
+    }
+    bail!("This package is built for {architecture}, but this computer uses {host}.")
+}
+
+async fn installed_version(package_id: &str) -> Result<Option<String>> {
+    match probe::dpkg_version(package_id).await? {
+        None => Ok(None),
+        Some(version) if !version.trim().is_empty() => Ok(Some(version)),
+        Some(_) => bail!("Cannot verify the installed version"),
+    }
+}
+
+async fn version_is(left: &str, relation: &str, right: &str) -> Result<bool> {
+    let output = system::capture_output(
+        "dpkg",
+        &["--compare-versions", left, relation, right],
+        QUERY_TIMEOUT,
+    )
+    .await?;
+    match output.exit_code {
+        Some(0) => Ok(true),
+        Some(1) => Ok(false),
+        _ => bail!(
+            "Could not compare package versions: {}",
+            output.stderr.trim()
+        ),
+    }
+}
+
+async fn ensure_newer(name: &str, version: &str, current: &str) -> Result<()> {
+    if version_is(version, "gt", current).await? {
+        return Ok(());
+    }
+    if version_is(version, "eq", current).await? {
+        bail!("{name} {version} is already installed.");
+    }
+    bail!("A newer version ({current}) is already installed.")
+}
+
+/// The simulation preview and apply both run. Its output, including action
+/// versions, is fingerprinted, so its arguments must not change between them.
+fn simulation_args(archive: &str) -> [&str; 5] {
+    ["-s", "install", "-y", "--", archive]
+}
+
+/// The real installation. `--no-remove` makes APT refuse any removal when
+/// the verified simulation planned none.
+pub fn install_args(archive: &str, no_remove: bool) -> Vec<&str> {
+    let mut args = APT_NONINTERACTIVE_OPTIONS.to_vec();
+    args.extend(["-o", "APT::Status-Fd=1", "install", "-y"]);
+    if no_remove {
+        args.push("--no-remove");
+    }
+    args.extend(["--", archive]);
+    args
 }
 
 async fn transaction(archive: &Archive, package: &str) -> Result<apt_transaction::AptTransaction> {
-    let output = query(
+    let output = system::capture_output_env(
         "apt-get",
-        &["-s", "install", "-y", "--", archive.argument()?],
+        &simulation_args(archive.argument()?),
+        &[("LC_ALL", "C")],
+        QUERY_TIMEOUT,
     )
     .await?;
-    let transaction = apt_transaction::parse(&output, Operation::Install, package)?;
+    if !output.success {
+        bail!(
+            "{}",
+            apt_transaction::simulation_failure(&output.stdout, &output.stderr)
+        );
+    }
+    let transaction = apt_transaction::parse(&output.stdout, Operation::Install, package)?;
     validate_transaction(&transaction)?;
     Ok(transaction)
 }
@@ -161,7 +184,7 @@ fn validate_transaction(transaction: &apt_transaction::AptTransaction) -> Result
 
 pub async fn preview(source: &Path) -> Result<OperationPlan> {
     let source = std::path::absolute(source)?;
-    let archive = Archive::copy(&source)?;
+    let archive = Archive::snapshot(source.clone()).await?;
     let output = query(
         "dpkg-deb",
         &[
@@ -171,47 +194,44 @@ pub async fn preview(source: &Path) -> Result<OperationPlan> {
         ],
     )
     .await?;
-    let (package_id, version, architecture) = metadata(&output)?;
+    let (name, version, architecture) = metadata(&output)?;
     let metadata = app_metadata(&output);
-    let size_bytes = std::fs::metadata(&archive.path)?.len();
     query("dpkg", &["--validate-version", &version]).await?;
     let host = query("dpkg", &["--print-architecture"]).await?;
-    if architecture != "all" && architecture != host.trim() {
-        bail!(
-            "This package is built for {architecture}, but this computer uses {}.",
-            host.trim()
-        );
-    }
+    let foreign = if architecture == "all" || architecture == host.trim() {
+        String::new()
+    } else {
+        query("dpkg", &["--print-foreign-architectures"]).await?
+    };
+    let package_id = package_identity(&name, &architecture, &host, &foreign)?;
+    ensure_allowed(&package_id)?;
     let installed_version = installed_version(&package_id).await?;
     if let Some(current) = &installed_version {
-        let newer = system::capture_output(
-            "dpkg",
-            &["--compare-versions", &version, "gt", current],
-            QUERY_TIMEOUT,
-        )
-        .await?;
-        if !newer.success {
-            bail!("Version {current} is already installed. Scope installs only newer versions.");
-        }
+        ensure_newer(&name, &version, current).await?;
     }
     let transaction = transaction(&archive, &package_id).await?;
     let changes = transaction_changes(&transaction, &package_id);
+    let command = install_args("<verified private copy>", transaction.removals.is_empty());
     let steps = vec![
         PlanStep {
             description: format!("Install {package_id} {version} system-wide with APT. Only install files from publishers you trust. Package scripts run with administrator privileges."),
-            command_summary: format!("pkexec env DEBIAN_FRONTEND=noninteractive apt-get install -y -- {:?} (verified private copy)", source),
+            command_summary: format!(
+                "pkexec env DEBIAN_FRONTEND=noninteractive apt-get {} of {source:?}",
+                command.join(" ")
+            ),
         },
         PlanStep {
             description: format!("APT installs: {}. Upgrades: {}. Removes: {}.", list(&transaction.installs), list(&transaction.upgrades), list(&transaction.removals)),
-            command_summary: "apt-get -s install (checked again before installation)".into(),
+            command_summary: "apt-get -s install -y -- <verified private copy> (checked again before installation)".into(),
         },
         PlanStep {
             description: "The package will be managed by APT. Updates use your configured repositories, including any repository this package sets up. If none provides this package, open a newer .deb in Scope. Scope does not add repositories or signing keys. The downloaded file is kept.".into(),
             command_summary: String::new(),
         },
     ];
-    Ok(OperationPlan {
-        plan_id: super::new_plan_id(),
+    let plan_id = super::new_plan_id();
+    let plan = OperationPlan {
+        plan_id: plan_id.clone(),
         operation: Operation::Install,
         display_name: package_id.clone(),
         current_version: installed_version.clone().unwrap_or_default(),
@@ -227,18 +247,20 @@ pub async fn preview(source: &Path) -> Result<OperationPlan> {
         cleanup: Default::default(),
         target: OperationTarget::DebInstall {
             plan: Box::new(DebInstallPlan {
-                source,
-                sha256: archive.sha256,
+                source: source.clone(),
+                sha256: archive.sha256().to_owned(),
                 package_id,
                 version,
                 architecture,
                 installed_version,
                 metadata,
-                size_bytes,
+                size_bytes: archive.size(),
                 changes,
             }),
         },
-    })
+    };
+    deb_archive::register(&plan_id, &source, archive);
+    Ok(plan)
 }
 
 fn app_metadata(output: &str) -> crate::domain::install_metadata::InstallMetadata {
@@ -276,19 +298,6 @@ fn list(packages: &[String]) -> String {
     }
 }
 
-async fn verified_archive(plan: &DebInstallPlan) -> Result<Archive> {
-    ensure_allowed(&plan.package_id)?;
-    let archive = Archive::copy(&plan.source)?;
-    if archive.sha256 != plan.sha256 {
-        bail!("The .deb file changed since preview. Open it again.");
-    }
-    validate_installed_state(
-        plan.installed_version.as_deref(),
-        installed_version(&plan.package_id).await?.as_deref(),
-    )?;
-    Ok(archive)
-}
-
 fn validate_installed_state(expected: Option<&str>, actual: Option<&str>) -> Result<()> {
     if expected != actual {
         bail!("The installed package changed since preview. Open the .deb again.");
@@ -296,14 +305,33 @@ fn validate_installed_state(expected: Option<&str>, actual: Option<&str>) -> Res
     Ok(())
 }
 
-pub async fn revalidate(plan: &DebInstallPlan) -> Result<()> {
-    verified_archive(plan).await?;
-    Ok(())
+/// Checks protection, that the preview's verified private copy is still held
+/// for this plan, and the installed state. It never copies the archive;
+/// apply re-hashes the copy immediately before simulating and installing.
+pub async fn revalidate(plan_id: &str, install: &DebInstallPlan) -> Result<()> {
+    ensure_allowed(&install.package_id)?;
+    deb_archive::registered(plan_id, &install.sha256)?;
+    validate_installed_state(
+        install.installed_version.as_deref(),
+        installed_version(&install.package_id).await?.as_deref(),
+    )
+}
+
+async fn verified_archive(plan_id: &str, install: &DebInstallPlan) -> Result<Arc<Archive>> {
+    ensure_allowed(&install.package_id)?;
+    let archive = deb_archive::take(plan_id, &install.sha256)?;
+    archive.verify(&install.sha256).await?;
+    validate_installed_state(
+        install.installed_version.as_deref(),
+        installed_version(&install.package_id).await?.as_deref(),
+    )?;
+    Ok(archive)
 }
 
 pub async fn apply(
     plan: &OperationPlan,
     on_line: &(dyn Fn(&str) + Send + Sync),
+    on_progress: &(dyn Fn(&str, Option<f32>) + Send + Sync),
 ) -> Result<OperationResult> {
     let OperationTarget::DebInstall { plan: install } = &plan.target else {
         bail!("Not a Debian installation plan");
@@ -314,28 +342,61 @@ pub async fn apply(
     if plan.transaction_fingerprint.is_none() {
         bail!("The installation plan has no verified APT transaction. Preview again.");
     }
-    let archive = verified_archive(install).await?;
+    let archive = verified_archive(&plan.plan_id, install).await?;
     let transaction = transaction(&archive, &install.package_id).await?;
     if plan.transaction_fingerprint.as_deref() != Some(transaction.fingerprint.as_str()) {
         bail!("The APT transaction changed since preview. Open the .deb again.");
     }
-    let mut result = system::run_elevated(
+    on_progress("Waiting for permission", None);
+    let errors = Mutex::new(Vec::new());
+    let filter = |line: &str| match apt_progress::parse(line) {
+        None => false,
+        Some(AptStatus::Progress { label, fraction }) => {
+            on_progress(&label, fraction);
+            true
+        }
+        Some(AptStatus::Error { item, message }) => {
+            on_line(&format!("Error: {item}: {message}"));
+            errors
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .push(message);
+            true
+        }
+        Some(AptStatus::Ignored) => true,
+    };
+    let mut result = system::run_elevated_filtered(
         "apt-get",
-        &["install", "-y", "--", archive.argument()?],
+        &install_args(archive.argument()?, transaction.removals.is_empty()),
         AuthMethod::Pkexec,
         INSTALL_TIMEOUT,
         on_line,
+        &filter,
     )
     .await;
-    if result.success {
-        if installed_version(&install.package_id).await?.as_deref() != Some(&install.version) {
-            bail!("APT finished, but the installed version could not be confirmed. Rescan to check the package.");
+    drop(archive);
+    let errors = errors
+        .into_inner()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    if !result.success {
+        if !errors.is_empty() {
+            result.logs.push_str("\n--- dpkg errors ---\n");
+            result.logs.push_str(&errors.join("\n"));
         }
-        result.message = format!(
-            "Installed {} {}. Future updates use configured APT repositories.",
-            install.package_id, install.version
-        );
+        if let Some(first) = errors.first() {
+            if result.message.starts_with("Operation failed") {
+                result.message = first.clone();
+            }
+        }
+        return Ok(result);
     }
+    if installed_version(&install.package_id).await?.as_deref() != Some(&install.version) {
+        bail!("APT finished, but the installed version could not be confirmed. Rescan to check the package.");
+    }
+    result.message = format!(
+        "Installed {} {}. Future updates use configured APT repositories.",
+        install.package_id, install.version
+    );
     Ok(result)
 }
 

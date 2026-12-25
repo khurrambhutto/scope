@@ -28,50 +28,84 @@ fn accepts_debian_names_and_epochs() {
     );
 }
 
-#[test]
-fn snapshot_keeps_original_and_detects_changed_bytes() {
-    let directory = tempfile::tempdir().unwrap();
-    let source = directory.path().join("a package.deb");
-    std::fs::write(&source, "first").unwrap();
-    let first = Archive::copy(&source).unwrap();
-    std::fs::write(&source, "second").unwrap();
-    let second = Archive::copy(&source).unwrap();
-    assert_ne!(first.sha256, second.sha256);
-    assert_eq!(std::fs::read_to_string(first.path).unwrap(), "first");
-    assert!(source.exists());
-}
-
-#[test]
-fn rejects_symlinked_archives() {
-    let directory = tempfile::tempdir().unwrap();
-    let target = directory.path().join("target.deb");
-    std::fs::write(&target, "archive").unwrap();
-    let link = directory.path().join("link.deb");
-    std::os::unix::fs::symlink(target, &link).unwrap();
-    assert!(Archive::copy(&link).is_err());
-}
-
-#[tokio::test]
-async fn changed_archive_is_rejected_before_querying_installed_state() {
-    let directory = tempfile::tempdir().unwrap();
-    let source = directory.path().join("changed.deb");
-    std::fs::write(&source, "preview bytes").unwrap();
-    let snapshot = Archive::copy(&source).unwrap();
-    let plan = DebInstallPlan {
-        source: source.clone(),
-        sha256: snapshot.sha256,
-        package_id: "scope-deb-fixture".into(),
+fn install_plan(source: &Path, sha256: &str, package_id: &str) -> DebInstallPlan {
+    DebInstallPlan {
+        source: source.into(),
+        sha256: sha256.into(),
+        package_id: package_id.into(),
         version: "1.0".into(),
         architecture: "all".into(),
         installed_version: None,
         metadata: Default::default(),
         size_bytes: 0,
         changes: vec![],
-    };
-    std::fs::write(source, "different bytes").unwrap();
-    assert!(revalidate(&plan)
+    }
+}
+
+fn registered_fixture(directory: &Path, plan_id: &str) -> (PathBuf, Arc<Archive>) {
+    let source = directory.join("changed.deb");
+    std::fs::write(&source, "preview bytes").unwrap();
+    let archive = Arc::new(Archive::copy(&source).unwrap());
+    deb_archive::register(plan_id, &source, Arc::clone(&archive));
+    (source, archive)
+}
+
+#[tokio::test]
+async fn revalidation_and_apply_never_copy_the_opened_file_again() {
+    let directory = tempfile::tempdir().unwrap();
+    let plan_id = "deb-test-no-copy";
+    let (source, archive) = registered_fixture(directory.path(), plan_id);
+    let plan = install_plan(&source, archive.sha256(), "scope-deb-fixture-absent");
+    drop(archive);
+    std::fs::remove_file(&source).unwrap();
+    revalidate(plan_id, &plan).await.unwrap();
+    let verified = verified_archive(plan_id, &plan).await.unwrap();
+    assert_eq!(verified.sha256(), plan.sha256);
+    let error = verified_archive(plan_id, &plan).await.err().unwrap();
+    assert!(
+        error.to_string().contains("Open the .deb again."),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn missing_private_copy_fails_closed() {
+    let plan = install_plan(
+        Path::new("/does-not-exist.deb"),
+        "digest",
+        "scope-deb-fixture",
+    );
+    for error in [
+        revalidate("deb-test-never-registered", &plan)
+            .await
+            .unwrap_err(),
+        verified_archive("deb-test-never-registered", &plan)
+            .await
+            .err()
+            .unwrap(),
+    ] {
+        assert!(
+            error.to_string().contains("Open the .deb again."),
+            "{error}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn tampered_private_copy_is_rejected_before_querying_installed_state() {
+    use std::os::unix::fs::PermissionsExt;
+    let directory = tempfile::tempdir().unwrap();
+    let plan_id = "deb-test-tampered";
+    let (source, archive) = registered_fixture(directory.path(), plan_id);
+    let mut plan = install_plan(&source, archive.sha256(), "scope-deb-fixture-absent");
+    plan.installed_version = Some("changed-state-would-also-fail".into());
+    std::fs::set_permissions(archive.path(), std::fs::Permissions::from_mode(0o644)).unwrap();
+    std::fs::write(archive.path(), "different bytes").unwrap();
+    drop(archive);
+    assert!(verified_archive(plan_id, &plan)
         .await
-        .unwrap_err()
+        .err()
+        .unwrap()
         .to_string()
         .contains("changed since preview"));
 }
@@ -89,7 +123,7 @@ async fn protection_is_rechecked_before_reading_archive() {
         size_bytes: 0,
         changes: vec![],
     };
-    assert!(revalidate(&plan)
+    assert!(revalidate("deb-test-protected", &plan)
         .await
         .unwrap_err()
         .to_string()
@@ -289,5 +323,96 @@ async fn install_target_rejects_update_and_uninstall_routes() {
     assert!(super::super::uninstall::revalidate(&plan, &state).is_err());
     assert!(!super::super::update::apply(&plan, &|_| {}).await.success);
     assert!(!super::super::uninstall::apply(&plan, &|_| {}).await.success);
-    assert!(apply(&plan, &|_| {}).await.is_err());
+    assert!(apply(&plan, &|_| {}, &|_, _| {}).await.is_err());
+}
+
+#[test]
+fn foreign_architectures_use_the_qualified_dpkg_identity() {
+    assert_eq!(
+        package_identity("demo", "all", "amd64\n", "").unwrap(),
+        "demo"
+    );
+    assert_eq!(
+        package_identity("demo", "amd64", "amd64\n", "").unwrap(),
+        "demo"
+    );
+    assert_eq!(
+        package_identity("demo", "i386", "amd64\n", "i386\narmhf\n").unwrap(),
+        "demo:i386"
+    );
+    let error = package_identity("demo", "arm64", "amd64\n", "i386\n").unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "This package is built for arm64, but this computer uses amd64."
+    );
+    assert!(
+        ensure_allowed(&package_identity("systemd", "i386", "amd64", "i386").unwrap()).is_err()
+    );
+}
+
+#[test]
+fn foreign_simulation_matches_the_qualified_identity() {
+    let transaction = apt_transaction::parse(
+        "Inst demo:i386 (1.0 local-deb [i386])\nInst libdemo1:i386 (2.0 Ubuntu [i386])\nConf demo:i386 (1.0 local-deb [i386])\n",
+        Operation::Install,
+        "demo:i386",
+    )
+    .unwrap();
+    assert_eq!(transaction.installs, ["demo:i386", "libdemo1:i386"]);
+    assert!(apt_transaction::parse(
+        "Inst demo (1.0 local-deb [amd64])\n",
+        Operation::Install,
+        "demo:i386"
+    )
+    .is_err());
+    assert_eq!(
+        transaction_changes(&transaction, "demo:i386"),
+        ["Also installs: libdemo1:i386."]
+    );
+}
+
+#[test]
+fn install_command_keeps_conffiles_waits_for_locks_and_reports_status() {
+    assert_eq!(
+        install_args("/tmp/scope-deb-x/package.deb", true),
+        [
+            "-o",
+            "Dpkg::Options::=--force-confdef",
+            "-o",
+            "Dpkg::Options::=--force-confold",
+            "-o",
+            "DPkg::Lock::Timeout=300",
+            "-o",
+            "APT::Status-Fd=1",
+            "install",
+            "-y",
+            "--no-remove",
+            "--",
+            "/tmp/scope-deb-x/package.deb",
+        ]
+    );
+    assert!(!install_args("/tmp/x.deb", false).contains(&"--no-remove"));
+    assert_eq!(
+        simulation_args("/tmp/x.deb"),
+        ["-s", "install", "-y", "--", "/tmp/x.deb"]
+    );
+}
+
+#[tokio::test]
+async fn version_messages_explain_reinstalls_and_downgrades() {
+    assert!(ensure_newer("demo", "2.0", "1.0").await.is_ok());
+    assert_eq!(
+        ensure_newer("demo", "1:1.0", "1:1.0")
+            .await
+            .unwrap_err()
+            .to_string(),
+        "demo 1:1.0 is already installed."
+    );
+    assert_eq!(
+        ensure_newer("demo", "1.0", "1.0-2")
+            .await
+            .unwrap_err()
+            .to_string(),
+        "A newer version (1.0-2) is already installed."
+    );
 }

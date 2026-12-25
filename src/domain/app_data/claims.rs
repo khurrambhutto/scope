@@ -233,7 +233,7 @@ async fn collect_inner(target: &InstalledPackage, roots: &Roots) -> Claims {
             ),
         }
     }
-    let own = owned_paths(target).await;
+    let own = owned_paths(target, &claims.packages).await;
     match own {
         Ok(paths) => claims.owned_paths = paths,
         Err(error) => unavailable(&mut claims, error),
@@ -311,7 +311,7 @@ pub(super) fn parse_native(
                     return Err("APT ownership inventory contains an unknown package state.".into())
                 }
             }
-            id.split(':').next().unwrap_or(id)
+            id
         } else if source == PackageSource::Snap {
             if index == 0 && line.split_whitespace().next() == Some("Name") {
                 continue;
@@ -345,7 +345,10 @@ fn rpm_system() -> bool {
     system::resolve(crate::domain::rpm::DNF).is_some() || Path::new("/run/ostree-booted").exists()
 }
 
-async fn owned_paths(target: &InstalledPackage) -> Result<HashSet<PathBuf>, String> {
+async fn owned_paths(
+    target: &InstalledPackage,
+    installed: &[InstalledPackage],
+) -> Result<HashSet<PathBuf>, String> {
     if let Some(app) = &target.appimage_installation {
         return Ok(app.launchers.iter().cloned().collect());
     }
@@ -355,9 +358,15 @@ async fn owned_paths(target: &InstalledPackage) -> Result<HashSet<PathBuf>, Stri
     let mut paths = HashSet::new();
     match target.source {
         PackageSource::Apt => {
-            if let Ok(output) = query("dpkg-query", &["-L", &target.package_id]).await {
-                paths.extend(output.lines().map(PathBuf::from));
+            // After verified purge there is no file list. A remaining architecture
+            // is a separate claimant and must never supply the target's launchers.
+            if !installed.iter().any(|pkg| pkg.key == target.key) {
+                return Ok(paths);
             }
+            let output = query("dpkg-query", &["-L", &target.package_id])
+                .await
+                .map_err(|e| format!("APT file ownership is unavailable: {e}"))?;
+            paths.extend(output.lines().map(PathBuf::from));
         }
         PackageSource::Dnf => {
             if let Ok(output) = query("rpm", &["-ql", "--", &target.package_id]).await {
@@ -521,6 +530,13 @@ mod tests {
             terminal: false,
             menu_visible: true,
         }
+    }
+
+    #[tokio::test]
+    async fn a_purged_architecture_no_longer_has_a_file_list() {
+        let target = InstalledPackage::new(PackageSource::Apt, "example:amd64");
+        let other = InstalledPackage::new(PackageSource::Apt, "example:i386");
+        assert!(owned_paths(&target, &[other]).await.unwrap().is_empty());
     }
 
     #[test]
