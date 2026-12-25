@@ -17,187 +17,6 @@ use std::future::Future;
 
 use anyhow::Result;
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::domain::package::{AppKind, PackageSource};
-
-    #[tokio::test]
-    #[ignore = "runs the live package managers; run with `cargo test -- --ignored`"]
-    async fn scan_all_runs_on_live_system() {
-        let (pkgs, avail) = scan_all_with_inventory(|_| {}).await.unwrap();
-        assert!(
-            pkgs.iter().all(|p| !p.key.is_empty()),
-            "every package needs a key"
-        );
-
-        let mut keys = std::collections::HashSet::new();
-        for p in &pkgs {
-            assert!(
-                keys.insert(p.key.clone()),
-                "duplicate package key: {}",
-                p.key
-            );
-        }
-
-        if avail.apt {
-            let apt = pkgs
-                .iter()
-                .filter(|p| p.source == PackageSource::Apt)
-                .count();
-            assert!(apt > 0, "APT available but no packages returned");
-        }
-        if avail.flatpak {
-            let fp = pkgs
-                .iter()
-                .filter(|p| p.source == PackageSource::Flatpak)
-                .count();
-            assert!(fp > 0, "Flatpak available but no packages returned");
-        }
-        let enriched = pkgs.iter().filter(|p| p.display_name.is_some()).count();
-        println!(
-            "scan_all: {} packages, enriched={}, avail apt={}/snap={}/flatpak={}/appimage={}/steam={}",
-            pkgs.len(),
-            enriched,
-            avail.apt,
-            avail.snap,
-            avail.flatpak,
-            avail.appimage,
-            avail.steam
-        );
-        let _ = AppKind::Gui;
-    }
-
-    fn desktop_app(id: &str, name: &str, exec: &str) -> crate::domain::desktop_entries::DesktopApp {
-        crate::domain::desktop_entries::DesktopApp {
-            id: id.into(),
-            file_path: std::path::PathBuf::from(format!("/usr/share/applications/{id}.desktop")),
-            name: name.into(),
-            comment: None,
-            exec: exec.into(),
-            executable: None,
-            icon: None,
-            categories: Vec::new(),
-            terminal: false,
-            menu_visible: true,
-        }
-    }
-
-    #[test]
-    fn enrich_gives_a_matching_package_its_desktop_display_name() {
-        let index = DesktopIndex::from_apps(vec![desktop_app("firefox", "Firefox", "firefox %U")]);
-        let mut pkg = InstalledPackage::new(PackageSource::Apt, "firefox");
-        pkg.name = "firefox".into();
-        enrich(&mut pkg, &index);
-        assert_eq!(pkg.display_name.as_deref(), Some("Firefox"));
-    }
-
-    #[test]
-    fn inventory_limit_notice_uses_plain_language() {
-        let error = crate::domain::system::SystemError::OutputLimit {
-            program: "dpkg-query".into(),
-            stream: "stdout",
-            limit: 2 * 1024 * 1024,
-        };
-        assert_eq!(
-            scan_error_message(&error.into()),
-            "The package list was too large to read in full."
-        );
-    }
-
-    #[test]
-    fn failed_commands_show_readable_exit_statuses() {
-        for (exit_code, expected) in [
-            (Some(1), "snap exited with status 1."),
-            (None, "snap stopped unexpectedly."),
-        ] {
-            let error = crate::domain::system::SystemError::NonZero {
-                program: "snap".into(),
-                exit_code,
-                stderr: String::new(),
-            };
-            assert_eq!(scan_error_message(&error.into()), expected);
-        }
-    }
-
-    #[test]
-    fn enrich_marks_a_matching_package_as_gui() {
-        let index = DesktopIndex::from_apps(vec![desktop_app("firefox", "Firefox", "firefox %U")]);
-        let mut pkg = InstalledPackage::new(PackageSource::Apt, "firefox");
-        pkg.name = "firefox".into();
-        enrich(&mut pkg, &index);
-        assert_eq!(pkg.app_kind, AppKind::Gui);
-    }
-
-    #[test]
-    fn enrich_preserves_steam_appinfo_classification() {
-        let index = DesktopIndex::from_apps(vec![desktop_app(
-            "steam-game",
-            "SteamVR",
-            "steam steam://rungameid/250820",
-        )]);
-        let mut pkg = InstalledPackage::new(PackageSource::Steam, "250820");
-        pkg.name = "SteamVR".into();
-        pkg.app_kind = AppKind::Unknown;
-        enrich(&mut pkg, &index);
-        assert_eq!(pkg.app_kind, AppKind::Unknown);
-    }
-    #[test]
-    fn enrich_leaves_an_unmatched_package_alone() {
-        let mut pkg = InstalledPackage::new(PackageSource::Apt, "htop");
-        pkg.name = "htop".into();
-        pkg.app_kind = AppKind::Cli;
-        enrich(&mut pkg, &DesktopIndex::empty());
-        assert_eq!(pkg.app_kind, AppKind::Cli);
-    }
-
-    #[test]
-    fn cached_availability_without_toolbox_fields_deserializes() {
-        let mut cached = serde_json::to_value(ScanAvailability::default()).unwrap();
-        let fields = cached.as_object_mut().unwrap();
-        fields.remove("jetbrains_toolbox");
-        fields.remove("jetbrains_toolbox_error");
-
-        let availability: ScanAvailability = serde_json::from_value(cached).unwrap();
-        assert!(!availability.jetbrains_toolbox);
-        assert_eq!(availability.jetbrains_toolbox_error, None);
-    }
-
-    #[test]
-    fn enrich_keeps_toolbox_ide_gui_and_suppresses_its_terminal_launcher() {
-        let directory = tempfile::tempdir().unwrap();
-        let root = directory.path().join("Toolbox/apps/pycharm");
-        let executable = root.join("bin/pycharm");
-        let user_apps = directory.path().join("applications");
-        std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
-        std::fs::create_dir_all(&user_apps).unwrap();
-        std::fs::write(&executable, "").unwrap();
-        std::fs::write(
-            root.join("product-info.json"),
-            r#"{"launch":[{"os":"Linux","launcherPath":"bin/pycharm"}]}"#,
-        )
-        .unwrap();
-
-        let mut launcher = desktop_app("pycharm", "PyCharm", executable.to_str().unwrap());
-        launcher.file_path = user_apps.join("pycharm.desktop");
-        launcher.executable = Some(executable);
-        launcher.terminal = true;
-        let index = DesktopIndex::from_apps(vec![launcher]);
-        let mut pkg = InstalledPackage::new(
-            PackageSource::JetBrainsToolbox,
-            root.to_string_lossy().to_string(),
-        );
-        pkg.name = "PyCharm".into();
-        pkg.app_kind = AppKind::Gui;
-
-        enrich(&mut pkg, &index);
-
-        assert_eq!(pkg.app_kind, AppKind::Gui);
-        assert!(crate::domain::listing::is_listable(&pkg));
-        assert!(index.lookup_package(&pkg).is_some());
-    }
-}
-
 use crate::domain::desktop_entries::DesktopIndex;
 use crate::domain::package::{AppKind, InstalledPackage, PackageSource};
 
@@ -384,4 +203,185 @@ pub struct ScanAvailability {
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub appimage_error: Option<String>,
     pub appimage_dirs: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::package::{AppKind, PackageSource};
+
+    #[tokio::test]
+    #[ignore = "runs the live package managers; run with `cargo test -- --ignored`"]
+    async fn scan_all_runs_on_live_system() {
+        let (pkgs, avail) = scan_all_with_inventory(|_| {}).await.unwrap();
+        assert!(
+            pkgs.iter().all(|p| !p.key.is_empty()),
+            "every package needs a key"
+        );
+
+        let mut keys = std::collections::HashSet::new();
+        for p in &pkgs {
+            assert!(
+                keys.insert(p.key.clone()),
+                "duplicate package key: {}",
+                p.key
+            );
+        }
+
+        if avail.apt {
+            let apt = pkgs
+                .iter()
+                .filter(|p| p.source == PackageSource::Apt)
+                .count();
+            assert!(apt > 0, "APT available but no packages returned");
+        }
+        if avail.flatpak {
+            let fp = pkgs
+                .iter()
+                .filter(|p| p.source == PackageSource::Flatpak)
+                .count();
+            assert!(fp > 0, "Flatpak available but no packages returned");
+        }
+        let enriched = pkgs.iter().filter(|p| p.display_name.is_some()).count();
+        println!(
+            "scan_all: {} packages, enriched={}, avail apt={}/snap={}/flatpak={}/appimage={}/steam={}",
+            pkgs.len(),
+            enriched,
+            avail.apt,
+            avail.snap,
+            avail.flatpak,
+            avail.appimage,
+            avail.steam
+        );
+        let _ = AppKind::Gui;
+    }
+
+    fn desktop_app(id: &str, name: &str, exec: &str) -> crate::domain::desktop_entries::DesktopApp {
+        crate::domain::desktop_entries::DesktopApp {
+            id: id.into(),
+            file_path: std::path::PathBuf::from(format!("/usr/share/applications/{id}.desktop")),
+            name: name.into(),
+            comment: None,
+            exec: exec.into(),
+            executable: None,
+            icon: None,
+            categories: Vec::new(),
+            terminal: false,
+            menu_visible: true,
+        }
+    }
+
+    #[test]
+    fn enrich_gives_a_matching_package_its_desktop_display_name() {
+        let index = DesktopIndex::from_apps(vec![desktop_app("firefox", "Firefox", "firefox %U")]);
+        let mut pkg = InstalledPackage::new(PackageSource::Apt, "firefox");
+        pkg.name = "firefox".into();
+        enrich(&mut pkg, &index);
+        assert_eq!(pkg.display_name.as_deref(), Some("Firefox"));
+    }
+
+    #[test]
+    fn inventory_limit_notice_uses_plain_language() {
+        let error = crate::domain::system::SystemError::OutputLimit {
+            program: "dpkg-query".into(),
+            stream: "stdout",
+            limit: 2 * 1024 * 1024,
+        };
+        assert_eq!(
+            scan_error_message(&error.into()),
+            "The package list was too large to read in full."
+        );
+    }
+
+    #[test]
+    fn failed_commands_show_readable_exit_statuses() {
+        for (exit_code, expected) in [
+            (Some(1), "snap exited with status 1."),
+            (None, "snap stopped unexpectedly."),
+        ] {
+            let error = crate::domain::system::SystemError::NonZero {
+                program: "snap".into(),
+                exit_code,
+                stderr: String::new(),
+            };
+            assert_eq!(scan_error_message(&error.into()), expected);
+        }
+    }
+
+    #[test]
+    fn enrich_marks_a_matching_package_as_gui() {
+        let index = DesktopIndex::from_apps(vec![desktop_app("firefox", "Firefox", "firefox %U")]);
+        let mut pkg = InstalledPackage::new(PackageSource::Apt, "firefox");
+        pkg.name = "firefox".into();
+        enrich(&mut pkg, &index);
+        assert_eq!(pkg.app_kind, AppKind::Gui);
+    }
+
+    #[test]
+    fn enrich_preserves_steam_appinfo_classification() {
+        let index = DesktopIndex::from_apps(vec![desktop_app(
+            "steam-game",
+            "SteamVR",
+            "steam steam://rungameid/250820",
+        )]);
+        let mut pkg = InstalledPackage::new(PackageSource::Steam, "250820");
+        pkg.name = "SteamVR".into();
+        pkg.app_kind = AppKind::Unknown;
+        enrich(&mut pkg, &index);
+        assert_eq!(pkg.app_kind, AppKind::Unknown);
+    }
+    #[test]
+    fn enrich_leaves_an_unmatched_package_alone() {
+        let mut pkg = InstalledPackage::new(PackageSource::Apt, "htop");
+        pkg.name = "htop".into();
+        pkg.app_kind = AppKind::Cli;
+        enrich(&mut pkg, &DesktopIndex::empty());
+        assert_eq!(pkg.app_kind, AppKind::Cli);
+    }
+
+    #[test]
+    fn cached_availability_without_toolbox_fields_deserializes() {
+        let mut cached = serde_json::to_value(ScanAvailability::default()).unwrap();
+        let fields = cached.as_object_mut().unwrap();
+        fields.remove("jetbrains_toolbox");
+        fields.remove("jetbrains_toolbox_error");
+
+        let availability: ScanAvailability = serde_json::from_value(cached).unwrap();
+        assert!(!availability.jetbrains_toolbox);
+        assert_eq!(availability.jetbrains_toolbox_error, None);
+    }
+
+    #[test]
+    fn enrich_keeps_toolbox_ide_gui_and_suppresses_its_terminal_launcher() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("Toolbox/apps/pycharm");
+        let executable = root.join("bin/pycharm");
+        let user_apps = directory.path().join("applications");
+        std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
+        std::fs::create_dir_all(&user_apps).unwrap();
+        std::fs::write(&executable, "").unwrap();
+        std::fs::write(
+            root.join("product-info.json"),
+            r#"{"launch":[{"os":"Linux","launcherPath":"bin/pycharm"}]}"#,
+        )
+        .unwrap();
+
+        let mut launcher = desktop_app("pycharm", "PyCharm", executable.to_str().unwrap());
+        launcher.file_path = user_apps.join("pycharm.desktop");
+        launcher.executable = Some(executable);
+        launcher.terminal = true;
+        let index = DesktopIndex::from_apps(vec![launcher]);
+        let mut pkg = InstalledPackage::new(
+            PackageSource::JetBrainsToolbox,
+            root.to_string_lossy().to_string(),
+        );
+        pkg.name = "PyCharm".into();
+        pkg.app_kind = AppKind::Gui;
+
+        enrich(&mut pkg, &index);
+
+        assert_eq!(pkg.app_kind, AppKind::Gui);
+        assert!(crate::domain::listing::is_listable(&pkg));
+        assert!(index.lookup_package(&pkg).is_some());
+    }
 }
