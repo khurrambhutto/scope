@@ -148,9 +148,7 @@ pub(super) fn loading_state(cx: &App) -> impl IntoElement {
                 .text_color(text_faint())
                 .text_size(px(14.))
                 .child(Spinner::new().small().color(text_faint()))
-                .child(
-                    "Scanning installed apps across APT, Snap, Flatpak, AppImage, Steam, and JetBrains Toolbox…",
-                ),
+                .child("Scanning installed apps…"),
         )
         .children(
             [(180., 240.), (140., 200.), (210., 260.), (160., 220.)]

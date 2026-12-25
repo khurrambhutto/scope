@@ -45,6 +45,22 @@ where
                 timeout: QUERY_TIMEOUT,
             }
         }
+        OperationTarget::Dnf { package_id } => {
+            if !crate::domain::safety::is_valid_dnf_name(package_id) {
+                bail!("Invalid package identity for uninstall verification");
+            }
+            Query {
+                program: "/usr/bin/rpm",
+                args: vec![
+                    "-q".into(),
+                    "--qf".into(),
+                    "%{NAME}\n".into(),
+                    "--".into(),
+                    package_id.clone(),
+                ],
+                timeout: QUERY_TIMEOUT,
+            }
+        }
         OperationTarget::Snap { package_id } => {
             validate_name(package_id, b"-_")?;
             Query {
@@ -80,6 +96,7 @@ where
     }
     match target {
         OperationTarget::Apt { package_id } => verify_apt(package_id, &output),
+        OperationTarget::Dnf { package_id } => verify_dnf(package_id, &output),
         OperationTarget::Snap { package_id } => verify_snap(package_id, &output),
         OperationTarget::Flatpak { app_id, .. } => verify_flatpak(app_id, &output),
         _ => bail!("Native uninstall verification is unavailable for this source"),
@@ -138,6 +155,22 @@ fn verify_apt(package: &str, output: &ProcessOutput) -> Result<()> {
         [_, _, "installed"] => bail!("{package} is still installed after uninstall"),
         _ => bail!("Could not verify a clean purge of {package}: unexpected dpkg state"),
     }
+}
+
+fn verify_dnf(package: &str, output: &ProcessOutput) -> Result<()> {
+    if output.exit_code == Some(1)
+        && output.stderr.trim().is_empty()
+        && output.stdout.trim() == format!("package {package} is not installed")
+    {
+        return Ok(());
+    }
+    if output.success && output.stdout.lines().any(|line| line.trim() == package) {
+        bail!("{package} is still installed after uninstall");
+    }
+    bail!(
+        "Could not verify that {package} was removed: {}",
+        output.stderr.trim()
+    )
 }
 
 fn verify_snap(package: &str, output: &ProcessOutput) -> Result<()> {
@@ -203,6 +236,32 @@ mod tests {
             stdout: stdout.into(),
             stderr: stderr.into(),
         }
+    }
+
+    #[tokio::test]
+    async fn dnf_query_checks_the_exact_installed_package() {
+        let target = OperationTarget::Dnf {
+            package_id: "htop".into(),
+        };
+        verify_with(&target, |query| async move {
+            assert_eq!(query.program, "/usr/bin/rpm");
+            assert_eq!(query.args, ["-q", "--qf", "%{NAME}\n", "--", "htop"]);
+            Ok(output(false, "package htop is not installed\n", ""))
+        })
+        .await
+        .unwrap();
+    }
+
+    #[test]
+    fn dnf_removal_must_leave_the_package_absent() {
+        assert!(verify_dnf(
+            "htop",
+            &output(false, "package htop is not installed\n", "")
+        )
+        .is_ok());
+        assert!(verify_dnf("htop", &output(true, "htop\n", "")).is_err());
+        assert!(verify_dnf("htop", &output(false, "", "error: rpmdb open failed")).is_err());
+        assert!(verify_dnf("htop", &output(false, "package vim is not installed\n", "")).is_err());
     }
 
     #[tokio::test]

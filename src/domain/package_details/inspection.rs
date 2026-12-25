@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
-use super::{apt, flatpak, local, targets, tools, DetailEffect, PackageDetails};
+use super::{apt, dnf, flatpak, local, targets, tools, DetailEffect, PackageDetails};
 use crate::domain::{
     listing,
     package::{InstalledPackage, PackageSource},
@@ -116,6 +116,7 @@ async fn inspect_native(
             .await
             .unwrap_or_else(|_| Err(anyhow::anyhow!("Tool files could not be read"))),
         PackageSource::Apt => apt::discover(&pkg).await,
+        PackageSource::Dnf => dnf::discover(&pkg).await,
         PackageSource::Flatpak => flatpak::discover(&pkg).await,
         PackageSource::AppImage | PackageSource::Desktop => {
             tokio::task::spawn_blocking(move || local::discover(&pkg))

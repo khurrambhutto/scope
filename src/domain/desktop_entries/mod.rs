@@ -302,6 +302,8 @@ impl DesktopIndex {
                 .or_else(|| self.by_exec.get(&package_id.to_lowercase()))
                 .map(Arc::as_ref),
             crate::domain::package::PackageSource::Apt => self.lookup_apt(package_id, name),
+            // RPM launchers must match a verified file owner in lookup_package.
+            crate::domain::package::PackageSource::Dnf => None,
             crate::domain::package::PackageSource::Steam => self
                 .by_steam_app_id
                 .get(package_id)
@@ -350,6 +352,13 @@ impl DesktopIndex {
                 .iter()
                 .find(|app| self.tool_owns_launcher(installation, app))
                 .map(Arc::as_ref);
+        }
+        if let Some(app) = pkg
+            .native_launchers
+            .iter()
+            .find_map(|path| self.by_path.get(path))
+        {
+            return Some(app.as_ref());
         }
         self.lookup(pkg.source, &pkg.package_id, &pkg.name)
     }

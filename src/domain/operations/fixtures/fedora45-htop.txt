@@ -1,0 +1,6 @@
+Package Arch   Version        Repository      Size
+Removing:
+ htop   x86_64 0:3.5.3-1.fc45 fedora     520.8 KiB
+
+Transaction Summary:
+ Removing:           1 package

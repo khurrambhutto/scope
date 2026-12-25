@@ -134,15 +134,22 @@ async fn collect_inner(target: &InstalledPackage, roots: &Roots) -> Claims {
     };
     let native = [
         PackageSource::Apt,
+        PackageSource::Dnf,
         PackageSource::Snap,
         PackageSource::Flatpak,
     ];
     for source in native {
+        if (source == PackageSource::Dnf && !crate::domain::rpm::fedora())
+            || (source == PackageSource::Apt && !crate::domain::apt::native_system())
+        {
+            continue;
+        }
         let (program, args): (&str, &[&str]) = match source {
             PackageSource::Apt => (
                 "dpkg-query",
                 &["-W", "-f=${binary:Package}\\t${db:Status-Status}\\n"],
             ),
+            PackageSource::Dnf => ("/usr/bin/rpm", &["-qa", "--qf", "%{NAME}\\n"]),
             PackageSource::Snap => ("snap", &["list"]),
             PackageSource::Flatpak => (
                 "flatpak",
@@ -153,6 +160,7 @@ async fn collect_inner(target: &InstalledPackage, roots: &Roots) -> Claims {
         if system::resolve(program).is_none() {
             let state = match source {
                 PackageSource::Apt => PathBuf::from("/var/lib/dpkg/status"),
+                PackageSource::Dnf => PathBuf::from("/usr/lib/sysimage/rpm"),
                 PackageSource::Snap => PathBuf::from("/var/lib/snapd/state.json"),
                 _ => roots.data.join("flatpak"),
             };
@@ -350,7 +358,10 @@ pub(super) fn parse_native(
         } else {
             line.trim()
         };
-        if id.is_empty() || id.contains(char::is_whitespace) {
+        if id.is_empty()
+            || id.contains(char::is_whitespace)
+            || (source == PackageSource::Dnf && !crate::domain::safety::is_valid_dnf_name(id))
+        {
             return Err("Ownership inventory contains an invalid identity.".into());
         }
         let mut pkg = InstalledPackage::new(source, id);
@@ -390,6 +401,17 @@ async fn owned_paths(
                 .await
                 .map_err(|e| format!("APT file ownership is unavailable: {e}"))?;
             paths.extend(output.lines().map(PathBuf::from));
+        }
+        PackageSource::Dnf => {
+            if installed.iter().any(|pkg| pkg.key == target.key) {
+                let output = query("/usr/bin/rpm", &["-ql", "--", &target.package_id]).await?;
+                paths.extend(
+                    output
+                        .lines()
+                        .filter(|line| line.starts_with('/'))
+                        .map(PathBuf::from),
+                );
+            }
         }
         PackageSource::Flatpak => {
             for dir in desktop_entries::application_dirs() {

@@ -197,6 +197,21 @@ mod tests {
     }
 
     #[test]
+    fn exports_fedora_package_identity_and_display_version() {
+        let mut pkg = app(
+            PackageSource::Dnf,
+            "vim-minimal",
+            "Vim",
+            "2:9.2.1514-1.fc45",
+        );
+        pkg.display_version = Some("9.2.1514".into());
+        let rows = records([&pkg]);
+        assert_eq!(rows[0].source, "dnf");
+        assert_eq!(rows[0].package_id, "vim-minimal");
+        assert_eq!(rows[0].version, "9.2.1514");
+    }
+
+    #[test]
     fn records_sort_by_source_then_name_and_keep_flatpak_scopes_apart() {
         let user = {
             let mut pkg = InstalledPackage::new_scoped(

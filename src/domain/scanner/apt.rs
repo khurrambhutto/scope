@@ -44,7 +44,9 @@ impl Scanner for AptScanner {
     }
 
     fn is_available(&self) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
-        Box::pin(async { which("dpkg-query") && which("apt-mark") })
+        Box::pin(async {
+            crate::domain::apt::native_system() && which("dpkg-query") && which("apt-mark")
+        })
     }
 
     fn scan(&self) -> Pin<Box<dyn Future<Output = Result<ScanReport>> + Send + '_>> {
@@ -449,7 +451,7 @@ mod tests {
     #[test]
     fn automatic_desktop_apps_receive_native_update_candidates() {
         let mut package = InstalledPackage::new(PackageSource::Apt, "gnome-calculator:amd64");
-        package.apt_automatic = true;
+        package.auto_installed = true;
         package.app_kind = AppKind::Gui;
         package.version = "1.0".into();
         let mut report = ScanReport::ok(vec![package]);
@@ -462,7 +464,7 @@ mod tests {
         );
         assert!(report.packages[0].has_update);
         assert_eq!(report.packages[0].update_version.as_deref(), Some("2.0"));
-        assert!(report.packages[0].apt_automatic);
+        assert!(report.packages[0].auto_installed);
         assert!(
             crate::domain::operations::OperationTarget::from_package(&report.packages[0]).is_ok()
         );

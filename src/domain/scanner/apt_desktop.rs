@@ -132,7 +132,7 @@ fn parse_packages(
         pkg.description = app.comment.clone().or_else(|| Some((*summary).into()));
         pkg.version = (*version).into();
         pkg.size_bytes = size.parse::<u64>().unwrap_or(0).saturating_mul(1024);
-        pkg.apt_automatic = super::apt::marked(automatic, id, native);
+        pkg.auto_installed = super::apt::marked(automatic, id, native);
         pkg.app_kind = if app.terminal {
             AppKind::Cli
         } else {
@@ -188,7 +188,7 @@ mod tests {
             "amd64",
         );
         assert_eq!(packages.len(), 1);
-        assert!(packages[0].apt_automatic);
+        assert!(packages[0].auto_installed);
         assert_eq!(packages[0].display_name.as_deref(), Some("Demo"));
         assert_eq!(packages[0].size_bytes, 2048);
         assert!(crate::domain::listing::is_listable(&packages[0]));

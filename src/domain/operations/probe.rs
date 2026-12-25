@@ -91,6 +91,7 @@ pub async fn probe_package(
             anyhow::bail!("Tool probe requires recorded installation metadata.")
         }
         PackageSource::Apt => probe_apt(package_id).await,
+        PackageSource::Dnf => probe_dnf(package_id).await,
         PackageSource::Snap => probe_snap(package_id).await,
         PackageSource::Flatpak => probe_flatpak(package_id, install_scope).await,
         PackageSource::AppImage => probe_appimage(package_id).await,
@@ -104,6 +105,13 @@ pub async fn probe_package(
             anyhow::bail!("JetBrains Toolbox manages IDE updates and uninstall.")
         }
     }
+}
+
+async fn probe_dnf(name: &str) -> Result<ProbedPackage> {
+    // The transaction simulation verifies the candidate, independently of inventory.
+    Ok(ProbedPackage::installed(Some(
+        crate::domain::rpm::installed_version(name).await?,
+    )))
 }
 
 async fn probe_apt(pkg: &str) -> Result<ProbedPackage> {

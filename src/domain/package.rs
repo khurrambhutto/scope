@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "lowercase")]
 pub enum PackageSource {
     Apt,
+    Dnf,
     Uv,
     Pipx,
     Cargo,
@@ -22,6 +23,7 @@ impl PackageSource {
     pub fn id(self) -> &'static str {
         match self {
             PackageSource::Apt => "apt",
+            PackageSource::Dnf => "dnf",
             PackageSource::Uv => "uv",
             PackageSource::Pipx => "pipx",
             PackageSource::Cargo => "cargo",
@@ -80,8 +82,10 @@ pub struct InstalledPackage {
     pub package_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub install_scope: Option<InstallScope>,
-    #[serde(default)]
-    pub apt_automatic: bool,
+    #[serde(default, alias = "apt_automatic")]
+    pub auto_installed: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub native_launchers: Vec<std::path::PathBuf>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_installation: Option<Box<crate::domain::tool_managers::ToolInstallation>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -138,7 +142,8 @@ impl InstalledPackage {
             source,
             package_id,
             install_scope: None,
-            apt_automatic: false,
+            auto_installed: false,
+            native_launchers: Vec::new(),
             tool_installation: None,
             appimage_installation: None,
             extracted_installation: None,
@@ -198,9 +203,21 @@ mod tests {
     fn cached_packages_without_automatic_provenance_default_to_manual() {
         let pkg = InstalledPackage::new(PackageSource::Apt, "example");
         let mut cached = serde_json::to_value(pkg).unwrap();
-        cached.as_object_mut().unwrap().remove("apt_automatic");
+        cached.as_object_mut().unwrap().remove("auto_installed");
         let restored: InstalledPackage = serde_json::from_value(cached).unwrap();
-        assert!(!restored.apt_automatic);
+        assert!(!restored.auto_installed);
+        assert!(restored.native_launchers.is_empty());
+    }
+
+    #[test]
+    fn cached_apt_automatic_provenance_is_still_read() {
+        let pkg = InstalledPackage::new(PackageSource::Apt, "example");
+        let mut cached = serde_json::to_value(pkg).unwrap();
+        let fields = cached.as_object_mut().unwrap();
+        fields.remove("auto_installed");
+        fields.insert("apt_automatic".into(), true.into());
+        let restored: InstalledPackage = serde_json::from_value(cached).unwrap();
+        assert!(restored.auto_installed);
     }
 
     #[test]

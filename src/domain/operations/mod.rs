@@ -2,6 +2,7 @@ pub mod apt_progress;
 pub mod apt_transaction;
 mod deb_archive;
 pub mod deb_install;
+pub mod dnf_transaction;
 pub mod probe;
 pub mod uninstall;
 mod uninstall_disclosures;
@@ -26,6 +27,9 @@ pub enum OperationTarget {
         installation: Box<crate::domain::tool_managers::ToolInstallation>,
     },
     Apt {
+        package_id: String,
+    },
+    Dnf {
         package_id: String,
     },
     DebInstall {
@@ -87,6 +91,9 @@ impl OperationTarget {
             PackageSource::Apt => Ok(Self::Apt {
                 package_id: package.package_id.clone(),
             }),
+            PackageSource::Dnf => Ok(Self::Dnf {
+                package_id: package.package_id.clone(),
+            }),
             PackageSource::Snap => Ok(Self::Snap {
                 package_id: package.package_id.clone(),
             }),
@@ -125,6 +132,7 @@ impl OperationTarget {
         match self {
             Self::Tool { installation, .. } => installation.source,
             Self::Apt { .. } | Self::DebInstall { .. } => PackageSource::Apt,
+            Self::Dnf { .. } => PackageSource::Dnf,
             Self::Snap { .. } => PackageSource::Snap,
             Self::Flatpak { .. } => PackageSource::Flatpak,
             Self::AppImage { .. } | Self::AppImageInstall { .. } => PackageSource::AppImage,
@@ -140,6 +148,7 @@ impl OperationTarget {
         match self {
             Self::Tool { package_id, .. }
             | Self::Apt { package_id }
+            | Self::Dnf { package_id }
             | Self::Snap { package_id } => package_id,
             Self::DebInstall { plan } => &plan.package_id,
             Self::Flatpak { app_id, .. } | Self::Steam { app_id } => app_id,
@@ -197,7 +206,8 @@ pub struct OperationPlan {
     pub protection_reason: Option<String>,
     pub steps: Vec<PlanStep>,
     pub created_at_ms: u64,
-    pub apt_transaction_fingerprint: Option<String>,
+    #[serde(alias = "apt_transaction_fingerprint")]
+    pub transaction_fingerprint: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snap_details: Option<Box<crate::domain::snap_details::SnapDetails>>,
     #[serde(default)]
@@ -286,6 +296,39 @@ impl PlanStore {
     }
 }
 
+pub const SIDE_EFFECT_PREFIX: &str = "Also ";
+
+pub fn transaction_steps(
+    package_id: &str,
+    removals: &[String],
+    installs: &[String],
+    upgrades: &[String],
+    check_command: String,
+) -> Vec<PlanStep> {
+    let mut steps = vec![PlanStep {
+        description: format!("Removes these packages: {}.", removals.join(", ")),
+        command_summary: check_command,
+    }];
+    let others: Vec<_> = removals
+        .iter()
+        .filter(|name| *name != package_id)
+        .map(String::as_str)
+        .collect();
+    for (verb, names) in [
+        ("removes", others),
+        ("installs", installs.iter().map(String::as_str).collect()),
+        ("upgrades", upgrades.iter().map(String::as_str).collect()),
+    ] {
+        if !names.is_empty() {
+            steps.push(PlanStep {
+                description: format!("{SIDE_EFFECT_PREFIX}{verb} {}.", names.join(", ")),
+                command_summary: String::new(),
+            });
+        }
+    }
+    steps
+}
+
 pub fn new_plan_id() -> String {
     use std::sync::atomic::{AtomicU64, Ordering};
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -324,7 +367,7 @@ mod tests {
             protection_reason: None,
             steps: vec![],
             created_at_ms: 0,
-            apt_transaction_fingerprint: None,
+            transaction_fingerprint: None,
             snap_details: None,
             cleanup: Default::default(),
         }

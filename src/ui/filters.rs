@@ -26,6 +26,7 @@ pub(super) enum ViewMode {
 pub(super) enum SourceFilter {
     All,
     Apt,
+    Dnf,
     Snap,
     Flatpak,
     AppImage,
@@ -37,6 +38,7 @@ impl SourceFilter {
         match self {
             SourceFilter::All => "Any source",
             SourceFilter::Apt => "APT",
+            SourceFilter::Dnf => "DNF",
             SourceFilter::Snap => "Snap",
             SourceFilter::Flatpak => "Flatpak",
             SourceFilter::AppImage => "AppImage",
@@ -48,6 +50,7 @@ impl SourceFilter {
         match self {
             SourceFilter::All => true,
             SourceFilter::Apt => source == PackageSource::Apt,
+            SourceFilter::Dnf => source == PackageSource::Dnf,
             SourceFilter::Snap => source == PackageSource::Snap,
             SourceFilter::Flatpak => source == PackageSource::Flatpak,
             SourceFilter::AppImage => source == PackageSource::AppImage,
@@ -64,6 +67,24 @@ impl SourceFilter {
             ),
         }
     }
+}
+
+fn source_options(
+    availability: Option<&crate::domain::scanner::ScanAvailability>,
+) -> Vec<SourceFilter> {
+    let (apt, dnf) = availability.map_or((false, false), |a| (a.apt, a.dnf));
+    [
+        (SourceFilter::All, true),
+        (SourceFilter::Apt, apt),
+        (SourceFilter::Dnf, dnf),
+        (SourceFilter::Snap, true),
+        (SourceFilter::Flatpak, true),
+        (SourceFilter::AppImage, true),
+        (SourceFilter::Others, true),
+    ]
+    .into_iter()
+    .filter_map(|(filter, shown)| shown.then_some(filter))
+    .collect()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -193,19 +214,14 @@ impl ScopeApp {
             {
                 let entity = entity.clone();
                 let current = self.source_filter;
+                let options = source_options(self.packages.scan().map(|scan| &scan.availability));
                 move || -> Vec<AnyElement> {
-                    let options = [
-                        (SourceFilter::All, "Any source"),
-                        (SourceFilter::Apt, "APT"),
-                        (SourceFilter::Snap, "Snap"),
-                        (SourceFilter::Flatpak, "Flatpak"),
-                        (SourceFilter::AppImage, "AppImage"),
-                        (SourceFilter::Others, "Others"),
-                    ];
                     options
-                        .into_iter()
+                        .iter()
+                        .copied()
                         .enumerate()
-                        .map(|(ix, (value, label))| {
+                        .map(|(ix, value)| {
+                            let label = value.label();
                             menu_item(
                                 ("source-item", ix).into(),
                                 label,
@@ -263,6 +279,9 @@ mod tests {
         assert!(SourceFilter::All.matches(PackageSource::Desktop));
         assert!(SourceFilter::Apt.matches(PackageSource::Apt));
         assert!(!SourceFilter::Apt.matches(PackageSource::Snap));
+        assert!(SourceFilter::Dnf.matches(PackageSource::Dnf));
+        assert!(!SourceFilter::Dnf.matches(PackageSource::Apt));
+        assert!(!SourceFilter::Apt.matches(PackageSource::Dnf));
         assert!(SourceFilter::Snap.matches(PackageSource::Snap));
         assert!(!SourceFilter::Snap.matches(PackageSource::Flatpak));
         assert!(SourceFilter::Flatpak.matches(PackageSource::Flatpak));
@@ -283,11 +302,35 @@ mod tests {
         }
         for source in [
             PackageSource::Apt,
+            PackageSource::Dnf,
             PackageSource::Snap,
             PackageSource::Flatpak,
             PackageSource::AppImage,
         ] {
             assert!(!SourceFilter::Others.matches(source));
         }
+    }
+
+    #[test]
+    fn the_system_package_filter_follows_the_installed_package_manager() {
+        let fedora = crate::domain::scanner::ScanAvailability {
+            dnf: true,
+            ..Default::default()
+        };
+        let options = source_options(Some(&fedora));
+        assert!(options.contains(&SourceFilter::Dnf));
+        assert!(!options.contains(&SourceFilter::Apt));
+
+        let ubuntu = crate::domain::scanner::ScanAvailability {
+            apt: true,
+            ..Default::default()
+        };
+        let options = source_options(Some(&ubuntu));
+        assert!(options.contains(&SourceFilter::Apt));
+        assert!(!options.contains(&SourceFilter::Dnf));
+
+        let options = source_options(None);
+        assert!(!options.contains(&SourceFilter::Apt));
+        assert!(!options.contains(&SourceFilter::Dnf));
     }
 }
