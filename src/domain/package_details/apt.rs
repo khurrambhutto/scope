@@ -62,18 +62,10 @@ fn conffiles(output: &str) -> Result<HashSet<PathBuf>> {
 }
 
 fn group_files(files: &str, configs: &str) -> Result<Discovery> {
-    group_paths(
-        files,
-        conffiles(configs)?,
-        "APT does not identify app-created user files",
-    )
+    group_paths(files, conffiles(configs)?)
 }
 
-pub(super) fn group_paths(
-    files: &str,
-    configs: HashSet<PathBuf>,
-    user_data_note: &str,
-) -> Result<Discovery> {
+pub(super) fn group_paths(files: &str, configs: HashSet<PathBuf>) -> Result<Discovery> {
     let mut groups: BTreeMap<(String, String), Vec<PathBuf>> = BTreeMap::new();
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut seen = HashSet::new();
@@ -112,7 +104,6 @@ pub(super) fn group_paths(
             Target::OwnedFiles(paths),
         );
     }
-    discovery.unknown("User data", user_data_note);
     Ok(discovery)
 }
 

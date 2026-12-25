@@ -1,6 +1,6 @@
 use gpui_kit::component::button::Button;
 use gpui_kit::prelude::*;
-use gpui_kit::{div, img, px, rgba, AnyElement, FontWeight, WeakEntity};
+use gpui_kit::{div, img, px, rgba, svg, AnyElement, FontWeight, WeakEntity};
 
 use crate::backend::{self, OpKind};
 use crate::domain::listing;
@@ -10,6 +10,7 @@ use crate::theme::{self, display_title, text_dim};
 
 use super::app_view::{act, ScopeApp};
 use super::filters::ViewMode;
+use super::package_detail_state::MeasuredSize;
 use super::widgets::{button, ButtonStyle, DisabledLook};
 
 pub(super) struct RowState<'a> {
@@ -19,6 +20,7 @@ pub(super) struct RowState<'a> {
     pub index: usize,
     pub hover: bool,
     pub package_details: Option<&'a PackageDetails>,
+    pub measured_size: Option<MeasuredSize>,
 }
 
 pub(super) fn row_element(
@@ -33,14 +35,14 @@ pub(super) fn row_element(
         index,
         hover,
         package_details,
+        measured_size,
     } = state;
     let title = display_title(pkg);
     let key = pkg.key.clone();
-    let version = if pkg.version_label().is_empty() {
-        "—".to_string()
-    } else {
-        pkg.version_label().to_owned()
-    };
+    let facts = [
+        version_text(pkg, view_mode == ViewMode::Updates),
+        size_text(pkg, measured_size),
+    ];
 
     let steam_update_status = (pkg.source == PackageSource::Steam
         && matches!(
@@ -164,10 +166,12 @@ pub(super) fn row_element(
                         .line_height(px(16.))
                         .text_color(text_dim())
                         .truncate()
-                        .child(version)
-                        .child("·")
-                        .child(theme::format_size(pkg.size_bytes))
-                        .child("·")
+                        .children(
+                            facts
+                                .into_iter()
+                                .flatten()
+                                .flat_map(|fact| [fact, "·".to_string()]),
+                        )
                         .child(
                             div()
                                 .flex_none()
@@ -209,6 +213,48 @@ pub(super) fn row_element(
         });
 
     row.into_any_element()
+}
+
+/// The row's version, with the available update when the Updates view lists it.
+/// Unknown versions are left out rather than shown as placeholders. Targets are raw
+/// source versions, so they are left out when a display version replaces the raw one
+/// (a Snap's release label against its next Git revision would not compare).
+fn version_text(pkg: &InstalledPackage, show_update: bool) -> Option<String> {
+    let current = pkg.version_label();
+    let comparable = pkg
+        .display_version
+        .as_deref()
+        .is_none_or(|display| display.is_empty() || display == pkg.version);
+    let update = pkg.update_version.as_deref().filter(|target| {
+        show_update
+            && comparable
+            && pkg.has_update
+            && !target.is_empty()
+            && *target != "latest"
+            && *target != current
+            && *target != pkg.version
+    });
+    match (current.is_empty(), update) {
+        (true, None) => None,
+        (false, None) => Some(current.to_owned()),
+        (true, Some(target)) => Some(format!("→ {target}")),
+        (false, Some(target)) => Some(format!("{current} → {target}")),
+    }
+}
+
+/// The finished "Removes" estimate once details have measured it, else the scanner's size.
+fn size_text(pkg: &InstalledPackage, measured: Option<MeasuredSize>) -> Option<String> {
+    match measured {
+        Some(MeasuredSize { bytes: 0, complete }) => {
+            Some(format!("0 B{}", if complete { "" } else { "+" }))
+        }
+        Some(MeasuredSize { bytes, complete }) => Some(format!(
+            "{}{}",
+            theme::format_size(bytes),
+            if complete { "" } else { "+" }
+        )),
+        None => (pkg.size_bytes > 0).then(|| theme::format_size(pkg.size_bytes)),
+    }
 }
 
 fn action_button(
@@ -295,6 +341,21 @@ fn unavailable_action_button(pkg: &InstalledPackage) -> AnyElement {
 
 pub(super) fn package_icon(pkg: &InstalledPackage, size: f32) -> AnyElement {
     if let Some(path) = backend::icon_path(pkg) {
+        if crate::domain::icons::is_symbolic(&path) {
+            return div()
+                .flex_none()
+                .size(px(size))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    svg()
+                        .external_path(path.to_string_lossy().into_owned())
+                        .size(px(size * 0.75))
+                        .text_color(theme::text()),
+                )
+                .into_any_element();
+        }
         return img(path)
             .id("icon")
             .size(px(size))
@@ -315,4 +376,57 @@ pub(super) fn package_icon(pkg: &InstalledPackage, size: f32) -> AnyElement {
         .text_size(px(if size > 48. { 18. } else { 14. }))
         .child(theme::initials(&title))
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rows_leave_out_unknown_facts() {
+        let mut pkg = InstalledPackage::new(PackageSource::Desktop, "/x.desktop");
+        assert_eq!(version_text(&pkg, true), None);
+        assert_eq!(size_text(&pkg, None), None);
+        pkg.source = PackageSource::AppImage;
+        pkg.version = "unknown".into();
+        assert_eq!(version_text(&pkg, false), None);
+    }
+
+    #[test]
+    fn updates_view_shows_the_target_version() {
+        let mut pkg = InstalledPackage::new(PackageSource::Snap, "code");
+        pkg.version = "1.96".into();
+        pkg.has_update = true;
+        pkg.update_version = Some("1.97".into());
+        assert_eq!(version_text(&pkg, true).as_deref(), Some("1.96 → 1.97"));
+        assert_eq!(version_text(&pkg, false).as_deref(), Some("1.96"));
+        pkg.version = "abc123".into();
+        pkg.display_version = Some("1.96".into());
+        pkg.update_version = Some("def456".into());
+        assert_eq!(version_text(&pkg, true).as_deref(), Some("1.96"));
+        pkg.version = "1.96".into();
+        pkg.update_version = Some("latest".into());
+        assert_eq!(version_text(&pkg, true).as_deref(), Some("1.96"));
+        pkg.version.clear();
+        pkg.display_version = None;
+        pkg.update_version = Some("2".into());
+        assert_eq!(version_text(&pkg, true).as_deref(), Some("→ 2"));
+    }
+
+    #[test]
+    fn finished_removal_estimates_replace_the_scanner_size() {
+        let mut pkg = InstalledPackage::new(PackageSource::Snap, "bitwarden");
+        pkg.size_bytes = 170 * 1024 * 1024;
+        assert_eq!(size_text(&pkg, None).as_deref(), Some("170 MB"));
+        let measured = MeasuredSize {
+            bytes: 358 * 1024 * 1024,
+            complete: true,
+        };
+        assert_eq!(size_text(&pkg, Some(measured)).as_deref(), Some("358 MB"));
+        let partial = MeasuredSize {
+            complete: false,
+            ..measured
+        };
+        assert_eq!(size_text(&pkg, Some(partial)).as_deref(), Some("358 MB+"));
+    }
 }

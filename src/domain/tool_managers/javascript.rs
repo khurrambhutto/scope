@@ -172,10 +172,10 @@ pub(super) async fn read_inventory(
             env: context.env.clone(), receipt_hash: fingerprint(identity.as_bytes()), protection_reason: None,
             update: UpdateRecipe::Javascript { package_name: package_name.into(), bin: context.bin.clone(), node: context.node.clone(), requirement, registry_source },
             notes: vec![
-                "Global installation only; project dependencies are not managed.".into(),
-                "The manager may reconcile shared dependencies. Shared caches, runtimes, and personal data are kept.".into(),
-                if source == PackageSource::Npm { "npm global updates use the configured registry; global installs do not retain an original version range.".into() }
-                else { "Bun updates preserve the global manifest's version constraints and script trust settings.".into() },
+                super::ToolNote::both("Global installation only; project dependencies are not managed."),
+                super::ToolNote::both("The manager may reconcile shared dependencies. Shared caches, runtimes, and personal data are kept."),
+                super::ToolNote::update(if source == PackageSource::Npm { "npm global updates use the configured registry; global installs do not retain an original version range." }
+                else { "Bun updates preserve the global manifest's version constraints and script trust settings." }),
             ],
         };
         let mut pkg = package(id, version, installation)?;

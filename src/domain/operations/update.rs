@@ -29,6 +29,9 @@ pub async fn preview(pkg: &InstalledPackage) -> Result<OperationPlan> {
     if matches!(target, OperationTarget::Extracted { .. }) {
         anyhow::bail!("Updates for extracted installations are not supported.");
     }
+    if matches!(target, OperationTarget::WebApp { .. }) {
+        anyhow::bail!("Web apps update with their browser.");
+    }
     if let OperationTarget::Tool {
         package_id,
         installation,
@@ -195,7 +198,9 @@ fn build_steps(
         | OperationTarget::DebInstall { .. } => {
             blocked("AppImage integration metadata is missing. Rescan first.")
         }
-        OperationTarget::Desktop { .. } | OperationTarget::Extracted { .. } => {
+        OperationTarget::Desktop { .. }
+        | OperationTarget::Extracted { .. }
+        | OperationTarget::WebApp { .. } => {
             blocked("This app is not managed by a supported package manager.")
         }
         OperationTarget::Steam { .. } => {
@@ -364,7 +369,8 @@ pub async fn apply(
         | OperationTarget::AppImageInstall { .. }
         | OperationTarget::DebInstall { .. }
         | OperationTarget::Desktop { .. }
-        | OperationTarget::Extracted { .. } => {
+        | OperationTarget::Extracted { .. }
+        | OperationTarget::WebApp { .. } => {
             OperationResult::failed("This app cannot be updated through Scope.")
         }
         OperationTarget::Steam { .. } => {

@@ -1,3 +1,4 @@
+pub mod app_bundle;
 pub mod app_data;
 pub mod appimage;
 pub mod apt;
@@ -20,5 +21,6 @@ pub mod scanner;
 pub mod snap_details;
 pub mod system;
 pub mod updater;
+pub mod web_app;
 
 pub mod tool_managers;

@@ -18,11 +18,7 @@ fn group(files: &str, configs: &str) -> Result<Discovery> {
         .filter(|line| line.starts_with('/'))
         .map(PathBuf::from)
         .collect();
-    super::apt::group_paths(
-        files,
-        configs,
-        "DNF does not identify app-created user files",
-    )
+    super::apt::group_paths(files, configs)
 }
 
 #[cfg(test)]

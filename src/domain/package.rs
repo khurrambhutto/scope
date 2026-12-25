@@ -93,6 +93,8 @@ pub struct InstalledPackage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extracted_installation: Option<Box<crate::domain::extracted_app::ExtractedInstallation>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_app: Option<Box<crate::domain::web_app::WebApp>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub update_note: Option<String>,
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -117,11 +119,19 @@ pub struct InstalledPackage {
 }
 
 impl InstalledPackage {
+    /// The version to display, or empty when unknown. The raw `version` keeps the
+    /// scanner's value (including AppImage's `unknown` placeholder) for plans and probes.
     pub fn version_label(&self) -> &str {
-        self.display_version
+        let label = self
+            .display_version
             .as_deref()
             .filter(|version| !version.is_empty())
-            .unwrap_or(&self.version)
+            .unwrap_or(&self.version);
+        if label.eq_ignore_ascii_case("unknown") {
+            ""
+        } else {
+            label
+        }
     }
 
     pub fn new(source: PackageSource, package_id: impl Into<String>) -> Self {
@@ -137,6 +147,7 @@ impl InstalledPackage {
             tool_installation: None,
             appimage_installation: None,
             extracted_installation: None,
+            web_app: None,
             update_note: None,
             name: String::new(),
             display_name: None,
@@ -217,6 +228,14 @@ mod tests {
         cached.as_object_mut().unwrap().remove("display_version");
         let restored: InstalledPackage = serde_json::from_value(cached).unwrap();
         assert_eq!(restored.version_label(), "0+git.64c41a0");
+    }
+
+    #[test]
+    fn unknown_version_placeholders_are_not_displayed() {
+        let mut pkg = InstalledPackage::new(PackageSource::AppImage, "/a.AppImage");
+        pkg.version = "unknown".into();
+        assert_eq!(pkg.version_label(), "");
+        assert_eq!(pkg.version, "unknown");
     }
 
     #[test]

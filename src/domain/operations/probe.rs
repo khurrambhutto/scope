@@ -38,6 +38,10 @@ pub async fn probe_target(plan: &super::OperationPlan) -> Result<ProbedPackage> 
         crate::domain::extracted_app::verify(installation)?;
         return Ok(ProbedPackage::installed(Some(plan.current_version.clone())));
     }
+    if let super::OperationTarget::WebApp { web_app } = &plan.target {
+        crate::domain::web_app::verify(web_app)?;
+        return Ok(ProbedPackage::installed(Some(plan.current_version.clone())));
+    }
     if let super::OperationTarget::Tool {
         package_id,
         installation,

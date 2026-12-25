@@ -70,32 +70,32 @@ pub(super) fn breakdown(details: Option<&PackageDetails>, source: PackageSource)
             (DetailEffect::Unverified, "Unavailable"),
             (DetailEffect::Informational, ""),
         ] {
-            if details.items.iter().any(|item| item.effect == effect) {
-                content = content.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(px(3.))
-                        .when(!heading.is_empty(), |this| {
-                            this.child(
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .pb(px(6.))
-                                    .text_size(px(13.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(heading),
-                            )
-                        })
-                        .children(
-                            details
-                                .items
-                                .iter()
-                                .filter(|item| item.effect == effect)
-                                .map(detail_row),
-                        ),
-                );
+            let rows: Vec<_> = details
+                .items
+                .iter()
+                .filter(|item| item.effect == effect)
+                .map(detail_row)
+                .collect();
+            if rows.is_empty() {
+                continue;
             }
+            content = content.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .when(!heading.is_empty(), |this| {
+                        this.child(
+                            div()
+                                .text_size(px(12.))
+                                .line_height(px(16.))
+                                .font_weight(FontWeight::MEDIUM)
+                                .text_color(theme::text_dim())
+                                .child(heading),
+                        )
+                    })
+                    .children(rows),
+            );
         }
         for warning in &details.warnings {
             content = content.child(
@@ -145,7 +145,8 @@ fn loading_rows(source: PackageSource) -> AnyElement {
                 .child(
                     div()
                         .flex_none()
-                        .w(px(80.))
+                        .w(px(theme::DETAIL_SIZE_WIDTH))
+                        .whitespace_nowrap()
                         .text_right()
                         .text_size(px(12.))
                         .text_color(theme::text_dim())
@@ -206,9 +207,10 @@ pub(super) fn detail_row(item: &DetailItem) -> AnyElement {
 fn size_label(size: &crate::domain::package_details::Measurement) -> String {
     use crate::domain::package_details::MeasurementStatus;
     match size.status {
-        MeasurementStatus::Included => "Included".into(),
+        MeasurementStatus::Included => "Included above".into(),
         MeasurementStatus::NotMeasured => "Not measured".into(),
         MeasurementStatus::Unattributed => "Unattributed".into(),
+        MeasurementStatus::SizeUnknown => "Size unknown".into(),
         MeasurementStatus::Size | MeasurementStatus::SharedStorage => match size.bytes {
             Some(bytes) if size.complete => measured_size(bytes),
             Some(bytes) => format!("{}+", measured_size(bytes)),
@@ -244,7 +246,7 @@ fn loading_labels(source: PackageSource) -> &'static [&'static str] {
             "User data",
         ],
         PackageSource::Snap => &["Application", "Older revisions", "User data", "System data"],
-        PackageSource::Apt | PackageSource::Dnf => &["Application", "Configuration", "User data"],
+        PackageSource::Apt | PackageSource::Dnf => &["Application", "Configuration"],
         PackageSource::Flatpak => &["Application", "User data"],
         PackageSource::AppImage => &["AppImage", "User data"],
         PackageSource::Desktop => &["Launcher", "Executable", "User data"],
@@ -292,7 +294,7 @@ mod tests {
     #[test]
     fn size_labels_distinguish_included_kept_unattributed_and_unavailable() {
         for (status, label) in [
-            (MeasurementStatus::Included, "Included"),
+            (MeasurementStatus::Included, "Included above"),
             (MeasurementStatus::NotMeasured, "Not measured"),
             (MeasurementStatus::Unattributed, "Unattributed"),
         ] {

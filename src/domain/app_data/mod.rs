@@ -13,8 +13,11 @@ use std::path::PathBuf;
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::domain::package::InstalledPackage;
+use crate::domain::package::{InstalledPackage, PackageSource};
 use identity::{FileIdentity, Roots};
+
+const SNAP_RUNNING: &str =
+    "Close the app before uninstalling. Snap may not remove it while it runs.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CleanupEffect {
@@ -169,11 +172,18 @@ pub async fn preview(pkg: &InstalledPackage) -> CleanupPlan {
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         let mut plan = discovery::build(&package, &roots, &claims);
-        if plan.items.iter().any(CleanupItem::selectable) || package.extracted_installation.is_some() {
+        let reviews_data = plan.items.iter().any(CleanupItem::selectable) || package.extracted_installation.is_some();
+        if !reviews_data {
+            if let Some(message) = running_notice(&package, &plan.executables, &roots) {
+                plan.disclosures.push(message.into());
+            }
+        } else {
             let inspected = processes::assess(&package, &plan.executables, &roots);
             if inspected.running {
                 plan.disclosures.push(if package.extracted_installation.is_some() {
                     "Close the extracted app before uninstalling."
+                } else if package.source == PackageSource::Snap {
+                    SNAP_RUNNING
                 } else {
                     "Close the app before uninstalling with app data selected."
                 }.into());
@@ -188,7 +198,8 @@ pub async fn preview(pkg: &InstalledPackage) -> CleanupPlan {
                 }
                 plan.warnings.push(error);
             } else if !inspected.hidden.is_empty() {
-                plan.disclosures.push(format!("Close the app first. {} background processes couldn't be checked; selecting data accepts that.", inspected.hidden.len()));
+                let close = if inspected.running { "" } else { "Close the app first. " };
+                plan.disclosures.push(format!("{close}{} background processes couldn't be checked; selecting data accepts that.", inspected.hidden.len()));
                 if package.extracted_installation.is_some() {
                     plan.disclosures.push("Uninstalling also accepts those unchecked processes for the app files; a running app or a new gap still stops removal.".into());
                 }
@@ -206,6 +217,25 @@ pub async fn preview(pkg: &InstalledPackage) -> CleanupPlan {
         warnings: vec!["App-data discovery stopped; coverage is unknown.".into()],
         ..Default::default()
     })
+}
+
+// Without cleanup choices only a known running app matters. Metadata gaps
+// cannot affect native removal and need no acknowledgement.
+fn running_notice(
+    package: &InstalledPackage,
+    executables: &[PathBuf],
+    roots: &Roots,
+) -> Option<&'static str> {
+    let message = match package.source {
+        PackageSource::Snap => SNAP_RUNNING,
+        PackageSource::AppImage if package.appimage_installation.is_some() => {
+            "This AppImage is still running."
+        }
+        _ => return None,
+    };
+    processes::assess(package, executables, roots)
+        .running
+        .then_some(message)
 }
 
 pub fn preflight(plan: &CleanupPlan, selected: &[String]) -> Result<()> {
@@ -377,11 +407,7 @@ where
                     format!("Permission cleanup failed: {error}"),
                 ),
             }
-        } else if item
-            .identity
-            .as_ref()
-            .is_none_or(|old| identity::verify(&item.path, roots).as_ref().ok() != Some(old))
-        {
+        } else if !identity_matches(item, roots).await {
             outcome(
                 item,
                 CleanupStatus::Changed,
@@ -436,4 +462,17 @@ fn outcome(item: &CleanupItem, status: CleanupStatus, message: String) -> Cleanu
         status,
         message,
     }
+}
+
+async fn identity_matches(item: &CleanupItem, roots: &Roots) -> bool {
+    let Some(expected) = item.identity.clone() else {
+        return false;
+    };
+    let path = item.path.clone();
+    let roots = roots.clone();
+    tokio::task::spawn_blocking(move || {
+        identity::verify(&path, &roots).is_ok_and(|actual| actual == expected)
+    })
+    .await
+    .unwrap_or(false)
 }

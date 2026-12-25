@@ -465,9 +465,15 @@ impl DesktopIndex {
                 pkg.name = app.name.clone();
                 pkg.display_name = Some(app.name.clone());
                 pkg.description = app.comment.clone();
-                if let Ok(installation) = crate::domain::extracted_app::discover(&app.file_path) {
+                if let Ok(web_app) = crate::domain::web_app::discover(&app.file_path) {
+                    pkg.web_app = Some(Box::new(web_app));
+                } else if let Ok(installation) =
+                    crate::domain::extracted_app::discover(&app.file_path)
+                {
                     pkg.version = installation.version.clone();
                     pkg.extracted_installation = Some(Box::new(installation));
+                } else if let Some(version) = bundled_version(app.executable.as_deref()) {
+                    pkg.version = version;
                 }
                 pkg.categories = (!app.categories.is_empty()).then(|| app.categories.join(", "));
                 pkg.terminal = app.terminal;
@@ -509,6 +515,11 @@ impl DesktopIndex {
         }
         None
     }
+}
+
+fn bundled_version(executable: Option<&Path>) -> Option<String> {
+    let home = std::env::var_os("HOME").map(PathBuf::from)?;
+    crate::domain::app_bundle::version(&crate::domain::app_bundle::folder(executable?, &home)?)
 }
 
 const STRIPPABLE_SUFFIXES: &[&str] = &["bin", "desktop", "stable", "browser"];

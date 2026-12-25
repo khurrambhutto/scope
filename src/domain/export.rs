@@ -147,7 +147,7 @@ fn single_line(value: &str) -> String {
 }
 
 pub fn default_file_name(now: std::time::SystemTime) -> String {
-    let date = &crate::domain::system::trash::deletion_date(now)[..10];
+    let date = chrono::DateTime::<chrono::Utc>::from(now).date_naive();
     format!("scope-apps-{date}.csv")
 }
 

@@ -41,12 +41,14 @@ pub(super) fn row(
                 .min_w(px(0.))
                 .flex()
                 .flex_col()
-                .child(
-                    div()
-                        .text_size(px(12.))
-                        .text_color(theme::text_dim())
-                        .child(location.map(compact_path).unwrap_or_default()),
-                )
+                .when_some(location, |this, location| {
+                    this.child(
+                        div()
+                            .text_size(px(12.))
+                            .text_color(theme::text_dim())
+                            .child(compact_path(location)),
+                    )
+                })
                 .when_some(note, |this, note| {
                     this.child(
                         div()
@@ -59,7 +61,8 @@ pub(super) fn row(
         .child(
             div()
                 .flex_none()
-                .w(px(80.))
+                .w(px(theme::DETAIL_SIZE_WIDTH))
+                .whitespace_nowrap()
                 .text_right()
                 .text_size(px(12.))
                 .font_weight(FontWeight::MEDIUM)

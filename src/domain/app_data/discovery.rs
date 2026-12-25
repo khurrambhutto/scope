@@ -150,6 +150,9 @@ pub(super) fn build(pkg: &InstalledPackage, roots: &Roots, claims: &Claims) -> C
             &mut plan.warnings,
         ));
     }
+    if let Some(app) = &pkg.extracted_installation {
+        candidates.retain(|c| !c.path.starts_with(&app.root) && !app.root.starts_with(&c.path));
+    }
     candidates.sort_by(|a, b| a.path.cmp(&b.path));
     candidates.dedup_by(|a, b| a.path == b.path);
     let mut budget_warning = false;
@@ -174,7 +177,11 @@ pub(super) fn build(pkg: &InstalledPackage, roots: &Roots, claims: &Claims) -> C
                     .push(item(candidate, CleanupEffect::Unknown, None, None));
             }
             Ok(_) => {
-                let proof = identity::verify(&candidate.path, roots);
+                let proof = identity::verify_for_preview(
+                    &candidate.path,
+                    roots,
+                    Duration::from_secs(15).saturating_sub(started.elapsed()),
+                );
                 let reason = if !claims.complete {
                     Some("Installation ownership enumeration is incomplete; retained.".into())
                 } else {

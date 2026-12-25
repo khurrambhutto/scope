@@ -1,3 +1,5 @@
+pub(crate) mod login_shell;
+
 use crate::domain::package::PackageSource;
 
 mod dnf;
@@ -67,6 +69,10 @@ pub fn check_target(target: &crate::domain::operations::OperationTarget) -> Prot
                 }
             }
         }
+        OperationTarget::WebApp { web_app } => match crate::domain::web_app::verify(web_app) {
+            Ok(()) => Protection::allowed(),
+            Err(error) => Protection::denied(format!("Cannot verify web app shortcut: {error}")),
+        },
         OperationTarget::AppImageInstall { .. } | OperationTarget::DebInstall { .. } => {
             Protection::denied("Install plans cannot be uninstalled or updated.")
         }
