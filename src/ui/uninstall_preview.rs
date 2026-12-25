@@ -122,7 +122,10 @@ fn side_effects(plan: &OperationPlan) -> Vec<String> {
                 })
                 .collect()
         }
-        OperationTarget::Tool { installation, .. } => installation.notes.clone(),
+        OperationTarget::Tool { installation, .. } => installation
+            .notes_for(crate::domain::operations::Operation::Uninstall)
+            .map(String::from)
+            .collect(),
         _ => Vec::new(),
     }
 }

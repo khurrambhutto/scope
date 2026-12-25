@@ -224,6 +224,30 @@ pub(super) fn modal_close(entity: &WeakEntity<ScopeApp>) -> Button {
         .on_click(act(entity, |this, cx| this.close_dialog(cx)))
 }
 
+/// The installed version as the row shows it, or "Unknown" when the source reports none.
+fn confirmation_version(pkg: &InstalledPackage, plan: &OperationPlan) -> String {
+    let label = if plan.current_version == pkg.version {
+        pkg.version_label()
+    } else {
+        plan.current_version.as_str()
+    };
+    if label.is_empty() || label.eq_ignore_ascii_case("unknown") {
+        "Unknown".into()
+    } else {
+        label.into()
+    }
+}
+
+/// The package identity a confirmation shows. Path-based targets (AppImages,
+/// extracted apps, web app shortcuts) show the app name; the path stays in the plan.
+fn confirmation_package(pkg: &InstalledPackage, id: &str) -> String {
+    if id.starts_with('/') {
+        theme::display_title(pkg)
+    } else {
+        id.to_string()
+    }
+}
+
 fn confirm_body(
     entity: &WeakEntity<ScopeApp>,
     kind: OpKind,
@@ -251,30 +275,17 @@ fn confirm_body(
             .into_any_element();
     }
 
-    let mut rows: Vec<(&'static str, String)> = vec![("Package", plan.target.id().to_string())];
+    let mut rows: Vec<(&'static str, String)> =
+        vec![("Package", confirmation_package(pkg, plan.target.id()))];
     if let Some(scope) = plan.target.install_scope() {
         rows.push(("Scope", scope.id().to_string()));
     }
     match kind {
         OpKind::Uninstall | OpKind::Install => {
-            rows.push((
-                "Version",
-                if plan.current_version.is_empty() {
-                    "—".to_string()
-                } else {
-                    plan.current_version.clone()
-                },
-            ));
+            rows.push(("Version", confirmation_version(pkg, plan)));
         }
         OpKind::Update => {
-            rows.push((
-                "Current version",
-                if plan.current_version.is_empty() {
-                    "—".to_string()
-                } else {
-                    plan.current_version.clone()
-                },
-            ));
+            rows.push(("Current version", confirmation_version(pkg, plan)));
             rows.push((
                 "Target version",
                 if plan.target_version.is_empty() {
@@ -285,9 +296,18 @@ fn confirm_body(
             ));
         }
     }
-    if kind == OpKind::Update
-        || (pkg.source != PackageSource::Snap
-            && !crate::domain::tool_managers::is_tool_source(pkg.source))
+    if kind == OpKind::Update {
+        rows.push((
+            "Size",
+            if pkg.size_bytes == 0 {
+                "Unknown".into()
+            } else {
+                theme::format_size(pkg.size_bytes)
+            },
+        ));
+    } else if pkg.size_bytes > 0
+        && pkg.source != PackageSource::Snap
+        && !crate::domain::tool_managers::is_tool_source(pkg.source)
     {
         rows.push(("Size", theme::format_size(pkg.size_bytes)));
     }

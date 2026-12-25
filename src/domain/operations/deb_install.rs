@@ -171,6 +171,7 @@ async fn transaction(archive: &Archive, package: &str) -> Result<apt_transaction
         );
     }
     let transaction = apt_transaction::parse(&output.stdout, Operation::Install, package)?;
+    safety::login_shell::check(&transaction.removals).await?;
     validate_transaction(&transaction)?;
     Ok(transaction)
 }

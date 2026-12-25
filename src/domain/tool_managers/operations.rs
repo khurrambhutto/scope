@@ -186,8 +186,8 @@ pub fn steps(
             });
         }
     }
-    steps.extend(installation.notes.iter().map(|note| PlanStep {
-        description: note.clone(),
+    steps.extend(installation.notes_for(operation).map(|note| PlanStep {
+        description: note.into(),
         command_summary: String::new(),
     }));
     Ok(steps)

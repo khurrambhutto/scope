@@ -103,10 +103,17 @@ pub(super) fn parse(
             .and_then(Value::as_object)
             .map(|m| m.keys().cloned().collect::<Vec<_>>())
             .unwrap_or_default();
-        let mut notes = vec!["Uninstall removes this environment and its exposed commands. Personal data and shared Python are kept.".into(),
-            "pipx upgrades may remove original version constraints and maintain shared packaging libraries.".into()];
+        let mut notes = vec![super::ToolNote::uninstall("Uninstall removes this environment and its exposed commands. Personal data and shared Python are kept."),
+            super::ToolNote::update("pipx upgrades may remove original version constraints and maintain shared packaging libraries.")];
         if !injected.is_empty() {
-            notes.push(format!("Injected packages removed with this environment: {}. Updates retain them without requesting their upgrade.", injected.join(", ")));
+            notes.push(super::ToolNote::uninstall(format!(
+                "Injected packages removed with this environment: {}.",
+                injected.join(", ")
+            )));
+            notes.push(super::ToolNote::update(format!(
+                "Updates retain the injected packages {} without requesting their upgrade.",
+                injected.join(", ")
+            )));
         }
         let installation = ToolInstallation {
             source: PackageSource::Pipx,

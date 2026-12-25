@@ -9,10 +9,12 @@ use crate::domain::system::capture_output_env;
 
 const SIMULATION_TIMEOUT: Duration = Duration::from_secs(30);
 
-pub fn uninstall_args(package_id: &str) -> [&str; 6] {
+pub fn uninstall_args(package_id: &str) -> [&str; 8] {
     [
         "-o",
         "APT::Get::AutomaticRemove=false",
+        "-o",
+        "DPkg::Lock::Timeout=300",
         "purge",
         "-y",
         "--",
@@ -49,7 +51,9 @@ pub async fn simulate(operation: Operation, package_id: &str) -> anyhow::Result<
     let alias = native
         .as_deref()
         .and_then(|arch| crate::domain::apt::native_alias(package_id, arch));
-    parse_actions(&output.stdout, operation, package_id, alias)
+    let transaction = parse_actions(&output.stdout, operation, package_id, alias)?;
+    safety::login_shell::check(&transaction.removals).await?;
+    Ok(transaction)
 }
 
 /// Explains a failed `apt-get -s` run. APT prints the readable unmet
@@ -199,6 +203,8 @@ mod tests {
             [
                 "-o",
                 "APT::Get::AutomaticRemove=false",
+                "-o",
+                "DPkg::Lock::Timeout=300",
                 "purge",
                 "-y",
                 "--",

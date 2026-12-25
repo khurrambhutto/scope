@@ -88,11 +88,39 @@ fn trash_manually(path: &Path, trash: &Path) -> Result<()> {
     trash_manually_from(path, trash, path)
 }
 
+// Keep using the checked directory even if its name is replaced during a move.
+struct TrashDir(std::fs::File);
+
+impl TrashDir {
+    fn open(path: &Path) -> Result<Self> {
+        use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _};
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(path)?;
+        let flags = rustix::fs::OFlags::DIRECTORY | rustix::fs::OFlags::NOFOLLOW;
+        let dir = std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(flags.bits() as i32)
+            .open(path)
+            .with_context(|| format!("Cannot open Trash directory {}", path.display()))?;
+        let metadata = dir.metadata()?;
+        if metadata.uid() != rustix::process::geteuid().as_raw() || metadata.mode() & 0o002 != 0 {
+            bail!("Unsafe Trash directory: {}", path.display());
+        }
+        Ok(Self(dir))
+    }
+
+    fn join(&self, name: impl AsRef<Path>) -> PathBuf {
+        use std::os::fd::AsRawFd as _;
+        PathBuf::from(format!("/proc/self/fd/{}", self.0.as_raw_fd())).join(name)
+    }
+}
+
 fn trash_manually_from(path: &Path, trash: &Path, origin: &Path) -> Result<()> {
-    let files = trash.join("files");
-    let info = trash.join("info");
-    std::fs::create_dir_all(&files)?;
-    std::fs::create_dir_all(&info)?;
+    let trash = TrashDir::open(trash)?;
+    let files = TrashDir::open(&trash.join("files"))?;
+    let info = TrashDir::open(&trash.join("info"))?;
     // Named after the original location; callers may pass a staged path.
     let name = origin
         .file_name()
@@ -133,7 +161,7 @@ fn trash_manually_from(path: &Path, trash: &Path, origin: &Path) -> Result<()> {
                 record,
                 "[Trash Info]\nPath={}\nDeletionDate={}\n",
                 encode_path(&absolute),
-                deletion_date(std::time::SystemTime::now())
+                deletion_date(chrono::Local::now().fixed_offset())
             )?;
             record.sync_all()
         })();
@@ -174,27 +202,8 @@ fn encode_path(path: &Path) -> String {
     out
 }
 
-pub(crate) fn deletion_date(now: std::time::SystemTime) -> String {
-    let secs = now
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
-    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
-    format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}",
-        rem / 3600,
-        rem % 3600 / 60,
-        rem % 60
-    )
+fn deletion_date(now: chrono::DateTime<chrono::FixedOffset>) -> String {
+    now.format("%Y-%m-%dT%H:%M:%S").to_string()
 }
 
 #[cfg(test)]
@@ -319,6 +328,52 @@ mod tests {
     #[test]
     fn deletion_date_formats_known_instants() {
         let instant = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
-        assert_eq!(deletion_date(instant), "2023-11-14T22:13:20");
+        let utc = chrono::DateTime::<chrono::Utc>::from(instant);
+        for (hours, expected) in [(5, "2023-11-15T03:13:20"), (-4, "2023-11-14T18:13:20")] {
+            let zone = chrono::FixedOffset::east_opt(hours * 3600).unwrap();
+            assert_eq!(deletion_date(utc.with_timezone(&zone)), expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn unsafe_trash_directories_restore_the_staged_file() {
+        use std::os::unix::fs::{symlink, PermissionsExt as _};
+        for name in ["Trash", "Trash/files", "Trash/info"] {
+            for linked in [true, false] {
+                let temp = tempfile::tempdir().unwrap();
+                let bad = temp.path().join(name);
+                std::fs::create_dir_all(bad.parent().unwrap()).unwrap();
+                if linked {
+                    symlink(temp.path(), &bad).unwrap();
+                } else {
+                    std::fs::create_dir(&bad).unwrap();
+                    std::fs::set_permissions(&bad, std::fs::Permissions::from_mode(0o777)).unwrap();
+                }
+                let file = temp.path().join("profile");
+                std::fs::write(&file, b"saved").unwrap();
+                assert!(
+                    trash_checked_into(&file, &temp.path().join("Trash"), |_| Ok(()))
+                        .await
+                        .is_err()
+                );
+                assert_eq!(std::fs::read(&file).unwrap(), b"saved");
+            }
+        }
+    }
+
+    #[test]
+    fn new_trash_directories_are_private_and_legacy_group_write_is_allowed() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let temp = tempfile::tempdir().unwrap();
+        let trash = temp.path().join("Trash");
+        let file = temp.path().join("profile");
+        std::fs::write(&file, b"one").unwrap();
+        trash_manually(&file, &trash).unwrap();
+        for path in [trash.clone(), trash.join("files"), trash.join("info")] {
+            assert_eq!(path.metadata().unwrap().permissions().mode() & 0o777, 0o700);
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o775)).unwrap();
+        }
+        std::fs::write(&file, b"two").unwrap();
+        trash_manually(&file, &trash).unwrap();
     }
 }

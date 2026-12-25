@@ -7,6 +7,8 @@ pub const FONT_FAMILY: &str = "Work Sans";
 pub const DETAIL_LABEL_WIDTH: f32 = 144.;
 pub const DETAIL_ROW_PADDING: f32 = 9.;
 pub const DETAIL_ROW_GAP: f32 = 16.;
+/// Fits the longest one-line size label ("Included above") at 12px Medium.
+pub const DETAIL_SIZE_WIDTH: f32 = 104.;
 
 pub fn source_color(source: PackageSource) -> Hsla {
     match source {
@@ -43,11 +45,13 @@ pub fn source_label(source: PackageSource) -> &'static str {
     }
 }
 
-pub fn package_source_label(pkg: &InstalledPackage) -> &'static str {
-    if pkg.source == PackageSource::Steam && pkg.app_kind == AppKind::Game {
-        "Steam Game"
+pub fn package_source_label(pkg: &InstalledPackage) -> String {
+    if let Some(web_app) = pkg.web_app.as_deref() {
+        web_app.label()
+    } else if pkg.source == PackageSource::Steam && pkg.app_kind == AppKind::Game {
+        "Steam Game".into()
     } else {
-        source_label(pkg.source)
+        source_label(pkg.source).into()
     }
 }
 

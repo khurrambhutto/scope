@@ -12,6 +12,7 @@ use super::{
 };
 
 const UNINSTALL_TIMEOUT: Duration = Duration::from_secs(180);
+const APT_UNINSTALL_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 pub async fn preview(pkg: &InstalledPackage) -> Result<OperationPlan> {
     if pkg.source == PackageSource::JetBrainsToolbox {
@@ -100,8 +101,18 @@ pub async fn preview(pkg: &InstalledPackage) -> Result<OperationPlan> {
     };
     let cleanup = if protection.protected {
         Default::default()
+    } else if let OperationTarget::WebApp { web_app } = &target {
+        let mut cleanup = crate::domain::app_data::CleanupPlan::default();
+        cleanup.disclosures.push(format!(
+            "{} still lists this web app. Remove it there too to delete its site data.",
+            web_app.browser.as_deref().unwrap_or("The browser")
+        ));
+        cleanup
     } else {
-        crate::domain::app_data::preview(pkg).await
+        let mut cleanup = crate::domain::app_data::preview(pkg).await;
+        let notices = super::uninstall_disclosures::collect(pkg, snap_details.as_deref()).await;
+        cleanup.disclosures.splice(0..0, notices);
+        cleanup
     };
     Ok(OperationPlan {
         plan_id: new_plan_id(),
@@ -170,8 +181,21 @@ fn build_steps(target: &OperationTarget, protected: bool) -> (AuthMethod, Vec<Pl
         OperationTarget::Extracted { installation } => (
             AuthMethod::None,
             vec![PlanStep {
-                description: format!("Move the verified installation {} and its {} launcher(s) to Trash.", installation.root.display(), installation.launchers.len()),
+                description: format!("Move the verified installation {}, its {} launcher(s) and {} command link(s) to Trash.", installation.root.display(), installation.launchers.len(), installation.links().count()),
                 command_summary: format!("gio trash -- {}", installation.root.display()),
+            }],
+        ),
+        OperationTarget::WebApp { web_app } => (
+            AuthMethod::None,
+            vec![PlanStep {
+                description: format!(
+                    "Move the {} web app shortcut {} and its {} icon(s) to Trash. {} keeps the site and its data.",
+                    web_app.browser_name(),
+                    web_app.launcher.display(),
+                    web_app.icons.len(),
+                    web_app.browser_name(),
+                ),
+                command_summary: format!("gio trash -- {}", web_app.launcher.display()),
             }],
         ),
         OperationTarget::Desktop { .. } => {
@@ -306,6 +330,9 @@ async fn apply_native(
         OperationTarget::Extracted { installation } => {
             crate::domain::extracted_app::uninstall(installation, &plan.cleanup, on_line).await
         }
+        OperationTarget::WebApp { web_app } => {
+            crate::domain::web_app::uninstall(web_app, on_line).await
+        }
         OperationTarget::Tool {
             package_id,
             installation,
@@ -323,7 +350,7 @@ async fn apply_native(
                 "apt-get",
                 &apt_transaction::uninstall_args(package_id),
                 AuthMethod::Pkexec,
-                UNINSTALL_TIMEOUT,
+                APT_UNINSTALL_TIMEOUT,
                 on_line,
             )
             .await
@@ -414,7 +441,7 @@ mod tests {
         assert_eq!(auth, AuthMethod::Pkexec);
         assert_eq!(
             steps[0].command_summary,
-            "pkexec env DEBIAN_FRONTEND=noninteractive apt-get -o APT::Get::AutomaticRemove=false purge -y -- gimp"
+            "pkexec env DEBIAN_FRONTEND=noninteractive apt-get -o APT::Get::AutomaticRemove=false -o DPkg::Lock::Timeout=300 purge -y -- gimp"
         );
         assert!(steps[0]
             .description

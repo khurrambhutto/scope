@@ -5870,6 +5870,7 @@ name = "scope-gpui"
 version = "0.4.0"
 dependencies = [
  "anyhow",
+ "chrono",
  "futures",
  "gpui-kit",
  "minisign-verify",

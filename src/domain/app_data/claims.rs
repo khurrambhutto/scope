@@ -268,13 +268,46 @@ async fn query(program: &str, args: &[&str]) -> Result<String, String> {
     )
     .await
     .map_err(|e| e.to_string())?;
-    if !output.success || !output.stderr.trim().is_empty() {
-        return Err(output.stderr.trim().to_string());
+    let stderr = unexpected_stderr(&output.stderr);
+    if !output.success || !stderr.is_empty() {
+        return Err(stderr);
     }
     if output.stdout.len() > 4 * 1024 * 1024 {
         return Err("Ownership inventory exceeded its bound".into());
     }
     Ok(output.stdout)
+}
+
+/// Error output that should fail ownership enumeration. snapd prints a pending
+/// warnings notice on every successful command; only that exact line is benign.
+fn unexpected_stderr(stderr: &str) -> String {
+    stderr
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !is_snapd_warning_notice(line))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn is_snapd_warning_notice(line: &str) -> bool {
+    let Some(rest) = line.strip_prefix("WARNING: There ") else {
+        return false;
+    };
+    let Some((verb, rest)) = rest.split_once(' ') else {
+        return false;
+    };
+    let Some((count, rest)) = rest.split_once(' ') else {
+        return false;
+    };
+    let plural = match rest {
+        "new warning. See 'snap warnings'." => false,
+        "new warnings. See 'snap warnings'." => true,
+        _ => return false,
+    };
+    let single = count == "1";
+    !count.is_empty()
+        && count.bytes().all(|byte| byte.is_ascii_digit())
+        && (verb == "is" && single && !plural || verb == "are" && !single && plural)
 }
 
 pub(super) fn parse_native(
@@ -508,6 +541,35 @@ mod tests {
             categories: Vec::new(),
             terminal: false,
             menu_visible: true,
+        }
+    }
+
+    #[test]
+    fn snapd_pending_warning_notice_is_not_an_ownership_failure() {
+        assert!(
+            unexpected_stderr("WARNING: There is 1 new warning. See 'snap warnings'.\n").is_empty()
+        );
+        assert!(
+            unexpected_stderr("  WARNING: There are 12 new warnings. See 'snap warnings'.")
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn other_error_output_still_fails_ownership_enumeration() {
+        let mixed = "WARNING: There is 1 new warning. See 'snap warnings'.\nerror: cannot communicate with server";
+        assert_eq!(
+            unexpected_stderr(mixed),
+            "error: cannot communicate with server"
+        );
+        for line in [
+            "WARNING: There are 1 new warnings. See 'snap warnings'.",
+            "WARNING: There is 2 new warning. See 'snap warnings'.",
+            "WARNING: There is x new warning. See 'snap warnings'.",
+            "WARNING: There is 1 new warning. See 'snap warnings'. extra",
+            "WARNING: snapd is about to reboot the system",
+        ] {
+            assert_eq!(unexpected_stderr(line), line);
         }
     }
 

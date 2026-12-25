@@ -1,6 +1,7 @@
 mod backend;
 mod domain;
 mod instance;
+mod startup;
 mod theme;
 mod ui;
 
@@ -51,6 +52,7 @@ impl AssetSource for Assets {
 }
 
 fn main() {
+    startup::require_desktop_user();
     let requested = instance::requested_file();
     let requests = match instance::start(&requested) {
         instance::Startup::Forwarded => return,

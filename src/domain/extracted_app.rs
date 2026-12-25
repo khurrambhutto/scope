@@ -10,7 +10,10 @@ use crate::domain::appimage::desktop::{exec_program, unescape, DesktopFile};
 use crate::domain::operations::OperationResult;
 use crate::domain::system::trash::is_missing;
 
+mod layout;
+mod links;
 mod ownership;
+use links::LinkIdentity;
 use ownership::{check_mounts, collect_launchers, validate_tree};
 
 const ENTRY_LIMIT: usize = 100_000;
@@ -55,7 +58,7 @@ impl Roots {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct Identity {
+pub(crate) struct Identity {
     device: u64,
     inode: u64,
     owner: u32,
@@ -65,7 +68,11 @@ struct Identity {
 }
 
 impl Identity {
-    fn read(path: &Path) -> Result<Self> {
+    pub(crate) fn owner(&self) -> u32 {
+        self.owner
+    }
+
+    pub(crate) fn read(path: &Path) -> Result<Self> {
         let m = path
             .symlink_metadata()
             .with_context(|| format!("Cannot inspect {}", path.display()))?;
@@ -97,6 +104,46 @@ pub struct ExtractedInstallation {
     home: PathBuf,
     applications: PathBuf,
     identities: Vec<(PathBuf, Identity)>,
+    #[serde(default)]
+    links: Vec<(PathBuf, LinkIdentity)>,
+}
+
+impl ExtractedInstallation {
+    /// Command links in `~/.local/bin` that point into the installation.
+    pub fn links(&self) -> impl Iterator<Item = &Path> {
+        self.links.iter().map(|(path, _)| path.as_path())
+    }
+
+    fn expected(&self, path: &Path) -> Option<Expected> {
+        self.identities
+            .iter()
+            .find(|(original, _)| original == path)
+            .map(|(_, identity)| Expected::Object(identity.clone()))
+            .or_else(|| {
+                self.links
+                    .iter()
+                    .find(|(original, _)| original == path)
+                    .map(|(_, identity)| Expected::Link(identity.clone()))
+            })
+    }
+}
+
+enum Expected {
+    Object(Identity),
+    Link(LinkIdentity),
+}
+
+impl Expected {
+    fn matches(&self, candidate: &Path) -> Result<()> {
+        let same = match self {
+            Self::Object(identity) => &Identity::read(candidate)? == identity,
+            Self::Link(identity) => &LinkIdentity::read(candidate)? == identity,
+        };
+        if !same {
+            bail!("The extracted object changed before Trash");
+        }
+        Ok(())
+    }
 }
 
 pub fn discover(desktop_file: &Path) -> Result<ExtractedInstallation> {
@@ -116,18 +163,8 @@ pub fn discover_with_roots(roots: &Roots, desktop_file: &Path) -> Result<Extract
     }
     let desktop = DesktopFile::read(desktop_file)?;
     let executable = target(&desktop).context("Launcher does not directly name an executable")?;
-    let root = executable
-        .parent()
-        .context("Executable has no installation root")?
-        .to_path_buf();
-    if executable.file_name().is_none_or(|name| name != "AppRun")
-        || root.parent() != Some(roots.home.join(".local/opt").as_path())
-        || root
-            .file_name()
-            .is_none_or(|name| name.to_string_lossy().starts_with('.'))
-    {
-        bail!("Only dedicated AppDir installations directly in ~/.local/opt are supported");
-    }
+    let layout = layout::locate(&roots.home, &executable)?;
+    let root = layout.root.clone();
     let root_id = Identity::read(&root)?;
     let executable_id = Identity::read(&executable)?;
     if !root.is_dir()
@@ -140,32 +177,12 @@ pub fn discover_with_roots(roots: &Roots, desktop_file: &Path) -> Result<Extract
     {
         bail!("The extracted installation is not an owned executable tree on your home filesystem");
     }
-    if !root.join("usr").is_dir() || root.join("usr").canonicalize()? != root.join("usr") {
-        bail!("The extracted installation has no ordinary usr directory");
-    }
     let name = desktop
         .entry("Name")
         .filter(|name| !name.trim().is_empty())
         .context("Launcher has no application name")?
         .to_string();
-    let mut manifests = Vec::new();
-    for entry in std::fs::read_dir(&root)? {
-        let path = entry?.path();
-        if path.extension().is_some_and(|ext| ext == "desktop") {
-            let id = Identity::read(&path)?;
-            let manifest = DesktopFile::read(&path)?;
-            if manifest.entry("Type") == Some("Application")
-                && manifest
-                    .entry("Name")
-                    .is_some_and(|value| value.eq_ignore_ascii_case(&name))
-            {
-                manifests.push((path, id));
-            }
-        }
-    }
-    if manifests.is_empty() {
-        bail!("The installation has no matching bundled application metadata");
-    }
+    let bundled = layout.check(&name)?;
     check_mounts(roots, &root)?;
     validate_tree(&root, home.owner, home.device)?;
     let mut launchers = collect_launchers(roots, &root, &executable, home.owner)?;
@@ -173,25 +190,31 @@ pub fn discover_with_roots(roots: &Roots, desktop_file: &Path) -> Result<Extract
     if !launchers.contains(&desktop_file.to_path_buf()) {
         bail!("Launcher ownership changed");
     }
+    let links = links::collect(roots, &root, home.owner)?;
     let mut identities = vec![(root.clone(), root_id), (executable.clone(), executable_id)];
-    identities.extend(manifests);
+    identities.extend(bundled.metadata);
     for path in &launchers {
         identities.push((path.clone(), Identity::read(path)?));
     }
     identities.sort_by(|a, b| a.0.cmp(&b.0));
+    identities.dedup_by(|a, b| a.0 == b.0);
+    let version = desktop
+        .entry("X-AppImage-Version")
+        .map(str::to_owned)
+        .and_then(|version| crate::domain::app_bundle::clean_version(Some(version)))
+        .or(bundled.version)
+        .unwrap_or_default();
     Ok(ExtractedInstallation {
         root,
         executable,
         launcher: desktop_file.into(),
         launchers,
         name,
-        version: desktop
-            .entry("X-AppImage-Version")
-            .unwrap_or_default()
-            .into(),
+        version,
         home: roots.home.clone(),
         applications: roots.applications.clone(),
         identities,
+        links,
     })
 }
 
@@ -247,18 +270,11 @@ pub async fn uninstall(
         installation,
         acknowledged,
         |path| {
-            let expected = installation
-                .identities
-                .iter()
-                .find(|(original, _)| original == &path)
-                .map(|(_, identity)| identity.clone());
+            let expected = installation.expected(&path);
             async move {
                 let expected = expected.context("Reviewed extracted-file identity is missing")?;
                 crate::domain::system::trash::trash_checked(&path, move |candidate| {
-                    if Identity::read(candidate)? != expected {
-                        bail!("The extracted object changed before Trash");
-                    }
-                    Ok(())
+                    expected.matches(candidate)
                 })
                 .await
             }
@@ -305,20 +321,23 @@ where
         "[scope] moved {} to Trash",
         installation.root.display()
     ));
-    for launcher in &installation.launchers {
-        let expected = installation
-            .identities
-            .iter()
-            .find(|(path, _)| path == launcher)
-            .map(|(_, id)| id);
-        if Identity::read(launcher).ok().as_ref() != expected {
+    for launcher in installation
+        .launchers
+        .iter()
+        .map(PathBuf::as_path)
+        .chain(installation.links())
+    {
+        if installation
+            .expected(launcher)
+            .is_none_or(|expected| expected.matches(launcher).is_err())
+        {
             warnings.push(format!(
-                "Skipped {}: launcher changed during uninstall",
+                "Skipped {}: it changed during uninstall",
                 launcher.display()
             ));
             continue;
         }
-        match trash(launcher.clone()).await {
+        match trash(launcher.to_path_buf()).await {
             Err(error) => warnings.push(format!("{}: {error}", launcher.display())),
             Ok(()) if !is_missing(launcher) => warnings.push(format!(
                 "{} remains or cannot be verified after Trash",

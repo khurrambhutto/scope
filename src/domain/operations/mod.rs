@@ -4,6 +4,7 @@ mod deb_archive;
 pub mod deb_install;
 pub mod probe;
 pub mod uninstall;
+mod uninstall_disclosures;
 pub mod uninstall_verify;
 pub mod update;
 
@@ -47,6 +48,10 @@ pub enum OperationTarget {
     },
     Extracted {
         installation: Box<crate::domain::extracted_app::ExtractedInstallation>,
+    },
+    #[serde(rename = "web-app")]
+    WebApp {
+        web_app: Box<crate::domain::web_app::WebApp>,
     },
     Desktop {
         desktop_file: PathBuf,
@@ -95,12 +100,18 @@ impl OperationTarget {
                 path: PathBuf::from(&package.package_id),
                 installation: package.appimage_installation.clone(),
             }),
-            PackageSource::Desktop => Ok(match package.extracted_installation.clone() {
-                Some(installation) => Self::Extracted { installation },
-                None => Self::Desktop {
-                    desktop_file: PathBuf::from(&package.package_id),
+            PackageSource::Desktop => Ok(
+                match (
+                    package.extracted_installation.clone(),
+                    package.web_app.clone(),
+                ) {
+                    (Some(installation), _) => Self::Extracted { installation },
+                    (None, Some(web_app)) => Self::WebApp { web_app },
+                    (None, None) => Self::Desktop {
+                        desktop_file: PathBuf::from(&package.package_id),
+                    },
                 },
-            }),
+            ),
             PackageSource::Steam => Ok(Self::Steam {
                 app_id: package.package_id.clone(),
             }),
@@ -117,7 +128,9 @@ impl OperationTarget {
             Self::Snap { .. } => PackageSource::Snap,
             Self::Flatpak { .. } => PackageSource::Flatpak,
             Self::AppImage { .. } | Self::AppImageInstall { .. } => PackageSource::AppImage,
-            Self::Desktop { .. } | Self::Extracted { .. } => PackageSource::Desktop,
+            Self::Desktop { .. } | Self::Extracted { .. } | Self::WebApp { .. } => {
+                PackageSource::Desktop
+            }
             Self::Steam { .. } => PackageSource::Steam,
             Self::JetBrainsToolbox { .. } => PackageSource::JetBrainsToolbox,
         }
@@ -134,6 +147,7 @@ impl OperationTarget {
             Self::AppImageInstall { plan } => plan.source.to_str().unwrap_or(""),
             Self::Desktop { desktop_file } => desktop_file.to_str().unwrap_or(""),
             Self::Extracted { installation } => installation.root.to_str().unwrap_or(""),
+            Self::WebApp { web_app } => web_app.launcher.to_str().unwrap_or(""),
             Self::JetBrainsToolbox { installation_root } => {
                 installation_root.to_str().unwrap_or("")
             }

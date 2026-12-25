@@ -14,6 +14,14 @@ pub(super) struct PackageDetailState {
     cancel: Option<Arc<AtomicBool>>,
     cache: HashMap<(String, String), (Instant, PackageDetails)>,
     partial: Option<(String, String, PackageDetails)>,
+    // Finished removal estimates outlive the details cache so rows keep them across scans.
+    sizes: HashMap<(String, String), MeasuredSize>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct MeasuredSize {
+    pub bytes: u64,
+    pub complete: bool,
 }
 
 pub(super) struct DetailRequest {
@@ -75,6 +83,16 @@ impl PackageDetailState {
             self.partial = Some((pkg.key.clone(), pkg.version.clone(), details));
             return true;
         }
+        let size = details.removal_size();
+        if let Some(bytes) = size.bytes {
+            self.sizes.insert(
+                (pkg.key.clone(), pkg.version.clone()),
+                MeasuredSize {
+                    bytes,
+                    complete: size.complete,
+                },
+            );
+        }
         if self.cache.len() >= 32 {
             if let Some(oldest) = self
                 .cache
@@ -92,6 +110,12 @@ impl PackageDetailState {
         self.cancel = None;
         self.partial = None;
         true
+    }
+
+    pub fn measured_size(&self, pkg: &InstalledPackage) -> Option<MeasuredSize> {
+        self.sizes
+            .get(&(pkg.key.clone(), pkg.version.clone()))
+            .copied()
     }
 
     pub fn get(&self, pkg: &InstalledPackage) -> Option<&PackageDetails> {
@@ -153,6 +177,40 @@ mod tests {
         assert_eq!(state.get(&pkg).unwrap().items[0].size.bytes, Some(1));
         assert!(state.accept(refresh.generation, &pkg, changed, true));
         assert_eq!(state.get(&pkg).unwrap().items[0].size.bytes, Some(2));
+    }
+
+    #[test]
+    fn finished_removal_estimates_survive_scans_and_ignore_partial_results() {
+        let mut state = PackageDetailState::default();
+        let mut pkg = InstalledPackage::new(PackageSource::Snap, "code");
+        pkg.version = "1".into();
+        let request = state.begin(&pkg).unwrap();
+        let mut partial = details();
+        partial.items[0].size.bytes = Some(7);
+        assert!(state.accept(request.generation, &pkg, partial, false));
+        assert_eq!(state.measured_size(&pkg), None);
+        let mut finished = details();
+        finished
+            .warnings
+            .push("Some files could not be read".into());
+        assert!(state.accept(request.generation, &pkg, finished, true));
+        let measured = MeasuredSize {
+            bytes: 1,
+            complete: false,
+        };
+        assert_eq!(state.measured_size(&pkg), Some(measured));
+        state.clear();
+        assert_eq!(state.measured_size(&pkg), Some(measured));
+        let request = state.begin(&pkg).unwrap();
+        assert!(state.accept(
+            request.generation,
+            &pkg,
+            PackageDetails::unavailable("Inspection is busy"),
+            true
+        ));
+        assert_eq!(state.measured_size(&pkg), Some(measured));
+        pkg.version = "2".into();
+        assert_eq!(state.measured_size(&pkg), None);
     }
 
     #[test]
