@@ -176,7 +176,11 @@ pub fn parse(
         {
             bail!(invalid());
         }
-        let protection = safety::check_package(PackageSource::Dnf, name);
+        let protection = if operation == Operation::Update && name != package_id {
+            safety::check_dnf_update_dependency(name)
+        } else {
+            safety::check_package(PackageSource::Dnf, name)
+        };
         if protection.protected {
             bail!(protection
                 .reason
@@ -338,10 +342,16 @@ mod tests {
         ] {
             assert!(parse(&bad, "", Operation::Update, "vim-minimal").is_err());
         }
-        assert!(parse(UPGRADE_CURL, "", Operation::Update, "curl")
-            .unwrap_err()
-            .to_string()
-            .contains("libcurl"));
+        let curl = parse(UPGRADE_CURL, "", Operation::Update, "curl").unwrap();
+        assert_eq!(curl.upgrades, ["curl", "libcurl", "libnghttp3", "libzstd"]);
+        assert!(parse(UPGRADE_CURL, "", Operation::Update, "libcurl").is_err());
+        assert!(parse(
+            &UPGRADE_CURL.replace("libzstd", "glibc"),
+            "",
+            Operation::Update,
+            "curl"
+        )
+        .is_err());
         let changed = UPGRADE_VIM.replace("updates", "other");
         assert_ne!(
             plan.fingerprint,

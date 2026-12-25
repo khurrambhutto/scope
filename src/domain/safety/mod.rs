@@ -1,7 +1,9 @@
 use crate::domain::package::PackageSource;
 
 mod dnf;
-pub use dnf::is_valid_name as is_valid_dnf_name;
+pub use dnf::{
+    check_update_dependency as check_dnf_update_dependency, is_valid_name as is_valid_dnf_name,
+};
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Protection {

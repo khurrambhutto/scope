@@ -83,6 +83,17 @@ const CRITICAL_PREFIXES: &[&str] = &[
 ];
 
 pub(super) fn check(name: &str) -> Protection {
+    let protection = check_update_dependency(name);
+    if !protection.protected && is_library(&name.to_lowercase()) {
+        return Protection::denied(format!(
+            "'{name}' is a shared library. Scope removes apps, not libraries."
+        ));
+    }
+    protection
+}
+
+/// Apps are updated together with their libraries, so only system packages are refused here.
+pub fn check_update_dependency(name: &str) -> Protection {
     if !is_valid_name(name) {
         return Protection::denied("This package name is not valid.");
     }
@@ -94,11 +105,6 @@ pub(super) fn check(name: &str) -> Protection {
     {
         return Protection::denied(format!(
             "'{name}' is part of the system and cannot be removed or changed through Scope."
-        ));
-    }
-    if is_library(&n) {
-        return Protection::denied(format!(
-            "'{name}' is a shared library. Scope removes apps, not libraries."
         ));
     }
     Protection::allowed()
@@ -163,6 +169,16 @@ mod tests {
     fn shared_libraries_are_protected() {
         for name in ["libX11", "libxml2", "gstreamer1-plugins-bad-free-libs"] {
             assert!(check(name).protected, "expected '{name}' to be protected");
+        }
+    }
+
+    #[test]
+    fn libraries_may_accompany_an_update_but_system_packages_may_not() {
+        for name in ["libcurl", "gimp-libs", "libX11"] {
+            assert!(!check_update_dependency(name).protected, "{name}");
+        }
+        for name in ["glibc", "libdnf5", "rpm-libs", "systemd-libs", "-rf"] {
+            assert!(check_update_dependency(name).protected, "{name}");
         }
     }
 
