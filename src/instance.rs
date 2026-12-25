@@ -25,11 +25,44 @@ pub fn requested_file() -> Option<PathBuf> {
         .and_then(|path| std::path::absolute(path).ok())
 }
 
-pub fn forward(request: &Request) -> bool {
+/// How this launch proceeds: hand the request to a running Scope, or become
+/// the instance that receives later launches.
+pub enum Startup {
+    Forwarded,
+    Primary(Option<mpsc::UnboundedReceiver<Request>>),
+}
+
+/// Binds the instance socket first, so two launches that start together
+/// cannot both become primary: the loser sees the address in use and
+/// forwards its request to the winner. A stale socket left by a crash is
+/// removed only after nothing answers on it.
+pub fn start(request: &Request) -> Startup {
     let Some(socket) = socket_path() else {
-        return false;
+        return Startup::Primary(None);
     };
-    let Ok(mut stream) = UnixStream::connect(&socket) else {
+    match UnixListener::bind(&socket) {
+        Ok(listener) => return Startup::Primary(Some(serve(listener))),
+        Err(error) if error.kind() != std::io::ErrorKind::AddrInUse => {
+            return Startup::Primary(None)
+        }
+        Err(_) => {}
+    }
+    if forward(&socket, request) {
+        return Startup::Forwarded;
+    }
+    if UnixStream::connect(&socket).is_ok() {
+        return Startup::Primary(None);
+    }
+    let _ = std::fs::remove_file(&socket);
+    match UnixListener::bind(&socket) {
+        Ok(listener) => Startup::Primary(Some(serve(listener))),
+        Err(_) if forward(&socket, request) => Startup::Forwarded,
+        Err(_) => Startup::Primary(None),
+    }
+}
+
+fn forward(socket: &Path, request: &Request) -> bool {
+    let Ok(mut stream) = UnixStream::connect(socket) else {
         return false;
     };
     let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
@@ -40,12 +73,7 @@ pub fn forward(request: &Request) -> bool {
     stream.write_all(&bytes).is_ok()
 }
 
-pub fn listen() -> Option<mpsc::UnboundedReceiver<Request>> {
-    let socket = socket_path()?;
-    if UnixStream::connect(&socket).is_err() {
-        let _ = std::fs::remove_file(&socket);
-    }
-    let listener = UnixListener::bind(&socket).ok()?;
+fn serve(listener: UnixListener) -> mpsc::UnboundedReceiver<Request> {
     let (tx, rx) = mpsc::unbounded();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
@@ -56,7 +84,7 @@ pub fn listen() -> Option<mpsc::UnboundedReceiver<Request>> {
             }
         }
     });
-    Some(rx)
+    rx
 }
 
 fn read_request(stream: UnixStream) -> Option<Request> {
@@ -97,5 +125,19 @@ mod tests {
             let (stream, _) = listener.accept().unwrap();
             assert_eq!(read_request(stream), expected);
         }
+    }
+
+    #[test]
+    fn a_second_launch_forwards_to_the_bound_instance() {
+        let dir = tempfile::tempdir().unwrap();
+        let socket = dir.path().join("s.sock");
+        let listener = UnixListener::bind(&socket).unwrap();
+        let mut requests = serve(listener);
+
+        assert!(UnixListener::bind(&socket).is_err());
+        let path = PathBuf::from("/home/u/Downloads/app.deb");
+        assert!(forward(&socket, &Some(path.clone())));
+        let received = futures::executor::block_on(futures::StreamExt::next(&mut requests));
+        assert_eq!(received, Some(Some(path)));
     }
 }

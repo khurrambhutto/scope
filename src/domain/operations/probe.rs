@@ -58,7 +58,7 @@ pub async fn probe_target(plan: &super::OperationPlan) -> Result<ProbedPackage> 
         crate::domain::appimage::operations::verify(installation)?;
         Ok(ProbedPackage::installed(Some(plan.current_version.clone())))
     } else if let super::OperationTarget::DebInstall { plan: install } = &plan.target {
-        super::deb_install::revalidate(install).await?;
+        super::deb_install::revalidate(&plan.plan_id, install).await?;
         Ok(ProbedPackage::installed(None))
     } else if let super::OperationTarget::AppImageInstall { plan: install } = &plan.target {
         crate::domain::appimage::install::revalidate(install)?;
@@ -103,6 +103,17 @@ pub async fn probe_package(
 }
 
 async fn probe_apt(pkg: &str) -> Result<ProbedPackage> {
+    let Some(version) = dpkg_version(pkg).await? else {
+        return Ok(ProbedPackage::absent());
+    };
+    let mut probed = ProbedPackage::installed(Some(version));
+    probed.has_update = apt_has_update(pkg).await;
+    Ok(probed)
+}
+
+/// Returns the installed version recorded by dpkg, or `None` when `pkg` is
+/// not installed. Unlike [`probe_package`], it never consults `apt-cache`.
+pub async fn dpkg_version(pkg: &str) -> Result<Option<String>> {
     let out = capture_output_env(
         "dpkg-query",
         &["-W", "-f=${Status}\t${Version}\n", "--", pkg],
@@ -112,19 +123,14 @@ async fn probe_apt(pkg: &str) -> Result<ProbedPackage> {
     .await?;
     if !out.success {
         if is_dpkg_not_found(&out.stderr) {
-            return Ok(ProbedPackage::absent());
+            return Ok(None);
         }
         anyhow::bail!("dpkg-query failed: {}", out.stderr.trim());
     }
     let Some((status, version)) = parse_dpkg_query(&out.stdout) else {
         anyhow::bail!("unexpected dpkg-query output: {}", out.stdout.trim());
     };
-    if !dpkg_status_installed(&status) {
-        return Ok(ProbedPackage::absent());
-    }
-    let mut probed = ProbedPackage::installed(Some(version));
-    probed.has_update = apt_has_update(pkg).await;
-    Ok(probed)
+    Ok(dpkg_status_installed(&status).then_some(version))
 }
 
 async fn apt_has_update(pkg: &str) -> Option<bool> {

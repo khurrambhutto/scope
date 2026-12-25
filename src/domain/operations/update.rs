@@ -12,6 +12,9 @@ use super::{
 };
 
 const UPDATE_TIMEOUT: Duration = Duration::from_secs(300);
+/// APT may wait up to five minutes for another package manager's lock before
+/// it starts, so its update needs room beyond that wait.
+const APT_UPDATE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 
 pub async fn preview(pkg: &InstalledPackage) -> Result<OperationPlan> {
     if pkg.source == PackageSource::JetBrainsToolbox {
@@ -130,7 +133,8 @@ fn build_steps(
                     pkg.version
                 ),
                 command_summary: format!(
-                    "pkexec env DEBIAN_FRONTEND=noninteractive apt install -y {package_id}"
+                    "pkexec env DEBIAN_FRONTEND=noninteractive apt {}",
+                    apt_update_args(package_id).join(" ")
                 ),
             }],
         ),
@@ -169,6 +173,14 @@ fn build_steps(
             blocked("JetBrains Toolbox manages IDE updates and uninstall.")
         }
     }
+}
+
+/// Keeps modified configuration files without prompting and waits for
+/// another package manager's lock, as Debian package installs do.
+fn apt_update_args(package_id: &str) -> Vec<&str> {
+    let mut args = super::deb_install::APT_NONINTERACTIVE_OPTIONS.to_vec();
+    args.extend(["install", "-y", package_id]);
+    args
 }
 
 fn blocked(message: &str) -> (AuthMethod, Vec<PlanStep>) {
@@ -248,9 +260,9 @@ pub async fn apply(
         OperationTarget::Apt { package_id } => {
             run_elevated(
                 "apt",
-                &["install", "-y", package_id],
+                &apt_update_args(package_id),
                 AuthMethod::Pkexec,
-                UPDATE_TIMEOUT,
+                APT_UPDATE_TIMEOUT,
                 on_line,
             )
             .await
@@ -321,6 +333,24 @@ mod tests {
     use super::*;
     use crate::domain::operations::probe::ProbedPackage;
     use crate::domain::package::PackageSource;
+
+    #[test]
+    fn apt_update_keeps_modified_conffiles_and_waits_for_the_lock() {
+        assert_eq!(
+            apt_update_args("gimp"),
+            [
+                "-o",
+                "Dpkg::Options::=--force-confdef",
+                "-o",
+                "Dpkg::Options::=--force-confold",
+                "-o",
+                "DPkg::Lock::Timeout=300",
+                "install",
+                "-y",
+                "gimp"
+            ]
+        );
+    }
 
     #[test]
     fn snap_running_app_error_explains_how_to_retry() {

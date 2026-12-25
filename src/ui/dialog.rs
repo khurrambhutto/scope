@@ -99,10 +99,7 @@ impl ScopeApp {
             } => confirm_body(entity, *kind, pkg, plan, selected_cleanup),
         };
 
-        let install_card = matches!(dialog, Dialog::Confirm { kind: OpKind::Install, plan, .. } if !plan.protected);
-        if install_card {
-            modal_shell_styled(heading, body, entity, corner_radius, ModalStyle::Install)
-        } else if matches!(dialog, Dialog::Confirm { .. }) {
+        if matches!(dialog, Dialog::Confirm { .. }) {
             modal_shell_styled(heading, body, entity, corner_radius, ModalStyle::Review)
         } else {
             modal_shell(heading, body, entity, corner_radius)
@@ -137,7 +134,6 @@ pub(super) fn settings_modal_shell(
 enum ModalStyle {
     Operation,
     Settings,
-    Install,
     Review,
 }
 
@@ -173,14 +169,6 @@ fn modal_shell_styled(
                 .max_h(px(600.))
                 .overflow_y_scroll()
                 .rounded(px(16.))
-                .when(style == ModalStyle::Install, |this| {
-                    this.w(px(640.))
-                        .max_w(relative(0.92))
-                        .max_h(relative(0.9))
-                        .overflow_hidden()
-                        .flex()
-                        .flex_col()
-                })
                 .when(style == ModalStyle::Review, |this| {
                     this.max_w(relative(0.92))
                         .max_h(relative(0.9))
@@ -200,29 +188,27 @@ fn modal_shell_styled(
                     ))
                 })
                 .shadow_lg()
-                .when(style != ModalStyle::Install, |this| {
-                    this.child(
-                        div()
-                            .relative()
-                            .flex()
-                            .items_center()
-                            .justify_between()
-                            .px(px(20.))
-                            .py(px(16.))
-                            .when(settings, |this| {
-                                this.pl(px(20.)).pr(px(16.)).pt(px(18.)).pb(px(14.))
-                            })
-                            .when(!settings, |this| this.border_b_1().border_color(border()))
-                            .child(
-                                div()
-                                    .text_size(px(17.))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .when(settings, |this| this.text_size(px(16.)))
-                                    .child(heading),
-                            )
-                            .child(modal_close(entity)),
-                    )
-                })
+                .child(
+                    div()
+                        .relative()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .px(px(20.))
+                        .py(px(16.))
+                        .when(settings, |this| {
+                            this.pl(px(20.)).pr(px(16.)).pt(px(18.)).pb(px(14.))
+                        })
+                        .when(!settings, |this| this.border_b_1().border_color(border()))
+                        .child(
+                            div()
+                                .text_size(px(17.))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .when(settings, |this| this.text_size(px(16.)))
+                                .child(heading),
+                        )
+                        .child(modal_close(entity)),
+                )
                 .child(body),
         )
         .into_any_element()
@@ -263,14 +249,6 @@ fn confirm_body(
             )
             .into_any_element()]))
             .into_any_element();
-    }
-
-    if matches!(
-        plan.target,
-        crate::domain::operations::OperationTarget::AppImageInstall { .. }
-            | crate::domain::operations::OperationTarget::DebInstall { .. }
-    ) {
-        return super::install_preview::body(entity, pkg, plan);
     }
 
     let mut rows: Vec<(&'static str, String)> = vec![("Package", plan.target.id().to_string())];

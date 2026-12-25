@@ -97,7 +97,7 @@ jobs:
           Section: utils
           Priority: optional
           Architecture: amd64
-          Depends: ${LIBS#shlibs:Depends=}, curl
+          Depends: ${LIBS#shlibs:Depends=}, curl, squashfs-tools
           Maintainer: Scope Maintainers
           Description: Scope for Linux: see, update, and uninstall every app in one place.
            Unifies APT, Snap, Flatpak, and AppImage with preview-first operations.

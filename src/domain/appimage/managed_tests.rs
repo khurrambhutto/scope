@@ -201,3 +201,57 @@ fn verification_rejects_a_replaced_file_or_retargeted_launcher() {
     std::fs::write(&app, elf::test_appimage("changed", b"hsqs-longer")).unwrap();
     assert!(verify(&roots, &installation).is_err());
 }
+
+#[test]
+fn launchers_with_repeated_keys_or_groups_are_not_managed() {
+    let (_dir, roots, app) = setup();
+    let app = app.display();
+    for body in [
+        format!("[Desktop Entry]\nType=Application\nName=Demo\nExec={app}\nExec=/usr/bin/other\n"),
+        format!("[Desktop Entry]\nType=Application\nName=Demo\nExec={app}\n[Desktop Entry]\nExec=/usr/bin/other\n"),
+        format!("[Desktop Entry]\nType=Application\nName=Demo\nTryExec={app}\nTryExec=/usr/bin/other\nExec={app}\n"),
+    ] {
+        launcher(&roots, "demo.desktop", &body);
+        assert!(discover(&roots).is_empty(), "{body}");
+    }
+}
+
+#[test]
+fn a_managed_launcher_that_gains_a_repeated_exec_fails_verification() {
+    let (_dir, roots, app) = setup();
+    let body = format!(
+        "[Desktop Entry]\nType=Application\nName=Demo\nExec={}\n",
+        app.display()
+    );
+    let primary = launcher(&roots, "demo.desktop", &body);
+    let integration = discover(&roots).remove(&app).unwrap();
+    let installation = installation(&roots, &app, &integration).unwrap();
+    std::fs::write(&primary, format!("{body}Exec=/usr/bin/other\n")).unwrap();
+    assert!(verify(&roots, &installation).is_err());
+}
+
+#[test]
+fn icons_are_found_when_home_is_a_symlink() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real");
+    std::fs::create_dir(&real).unwrap();
+    test_roots(&real);
+    let home = dir.path().join("home");
+    std::os::unix::fs::symlink(&real, &home).unwrap();
+    let roots = Roots::new(home.clone(), home.join(".local/share/applications"));
+    let app = roots.appimages.join("demo_app.appimage");
+    std::fs::write(&app, elf::test_appimage("", b"hsqs")).unwrap();
+    std::fs::write(roots.icons().join("demo_app.png"), b"png").unwrap();
+    launcher(
+        &roots,
+        "demo_app.desktop",
+        &format!(
+            "[Desktop Entry]\nType=Application\nName=Demo\nExec={}\n",
+            app.display()
+        ),
+    );
+    let integration = discover(&roots).remove(&app).unwrap();
+    let installation = installation(&roots, &app, &integration).unwrap();
+    assert_eq!(installation.icons, vec![roots.icons().join("demo_app.png")]);
+    assert!(verify(&roots, &installation).is_ok());
+}

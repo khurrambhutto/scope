@@ -206,7 +206,7 @@ pub(super) fn operation_footer(
         .into_any_element()
 }
 
-fn is_cancelled(result: &OperationResult) -> bool {
+pub(super) fn is_cancelled(result: &OperationResult) -> bool {
     if result.success || result.exit_code != Some(126) {
         return false;
     }

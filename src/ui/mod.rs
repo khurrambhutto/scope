@@ -7,8 +7,10 @@ mod export;
 pub mod filters;
 mod footprint_row;
 mod install_preview;
+mod installer;
 mod operation_controller;
 mod operation_footer;
+mod operation_gate;
 mod package_list_model;
 pub mod resize_zones;
 pub mod row;
@@ -19,6 +21,7 @@ pub mod title_bar;
 mod uninstall_preview;
 pub mod updater;
 pub mod widgets;
+pub mod windows;
 
 mod package_detail_state;
 mod package_details;
