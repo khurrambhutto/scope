@@ -1,6 +1,7 @@
 pub mod appimage;
 pub mod apt;
 mod apt_desktop;
+pub mod dnf;
 pub mod flatpak;
 pub mod jetbrains_toolbox;
 #[cfg(test)]
@@ -215,6 +216,7 @@ impl ScanReport {
 fn scanners() -> Vec<Box<dyn Scanner>> {
     vec![
         Box::new(apt::AptScanner),
+        Box::new(dnf::DnfScanner),
         Box::new(snap::SnapScanner),
         Box::new(flatpak::FlatpakScanner),
         Box::new(appimage::AppImageScanner::new()),
@@ -322,6 +324,8 @@ pub struct ScanAvailability {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cargo_error: Option<String>,
     pub apt: bool,
+    #[serde(default)]
+    pub dnf: bool,
     pub snap: bool,
     pub flatpak: bool,
     pub appimage: bool,
@@ -330,6 +334,8 @@ pub struct ScanAvailability {
     #[serde(default)]
     pub jetbrains_toolbox: bool,
     pub apt_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub dnf_error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub snap_error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]

@@ -1,4 +1,5 @@
 mod apt;
+mod dnf;
 mod cleanup;
 mod flatpak;
 mod inspection;

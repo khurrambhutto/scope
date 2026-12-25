@@ -118,11 +118,13 @@ impl Rule {
 
 pub(super) const HOST: &[PackageSource] = &[
     PackageSource::Apt,
+    PackageSource::Dnf,
     PackageSource::AppImage,
     PackageSource::Desktop,
 ];
 pub(super) const HOST_AND_CLASSIC_SNAP: &[PackageSource] = &[
     PackageSource::Apt,
+    PackageSource::Dnf,
     PackageSource::Snap,
     PackageSource::AppImage,
     PackageSource::Desktop,

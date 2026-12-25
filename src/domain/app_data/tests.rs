@@ -559,7 +559,7 @@ fn preview_futures_do_not_inline_all_manager_inventory_states() {
         protection_reason: None,
         steps: Vec::new(),
         created_at_ms: 0,
-        apt_transaction_fingerprint: None,
+        transaction_fingerprint: None,
         snap_details: None,
         cleanup: Default::default(),
     };

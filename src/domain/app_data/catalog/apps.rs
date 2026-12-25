@@ -3,6 +3,7 @@ use crate::domain::package::PackageSource;
 
 const TOOL_SOURCES: &[PackageSource] = &[
     PackageSource::Apt,
+    PackageSource::Dnf,
     PackageSource::Uv,
     PackageSource::Pipx,
     PackageSource::Cargo,
@@ -12,6 +13,7 @@ const TOOL_SOURCES: &[PackageSource] = &[
 
 const ANY_HOST: &[PackageSource] = &[
     PackageSource::Apt,
+    PackageSource::Dnf,
     PackageSource::Uv,
     PackageSource::Pipx,
     PackageSource::Cargo,

@@ -7,7 +7,7 @@ use crate::domain::safety;
 use crate::domain::system::run_elevated;
 
 use super::{
-    apt_transaction, new_plan_id, now_ms, AuthMethod, Operation, OperationPlan, OperationResult,
+    apt_transaction, dnf_transaction, new_plan_id, now_ms, AuthMethod, Operation, OperationPlan, OperationResult,
     OperationTarget, PlanStep,
 };
 
@@ -69,19 +69,34 @@ pub async fn preview(pkg: &InstalledPackage) -> Result<OperationPlan> {
     } else {
         build_steps(pkg, &target, protection.protected)
     };
-    let fingerprint = if matches!(target, OperationTarget::Apt { .. }) && !protection.protected {
-        let transaction = apt_transaction::simulate(Operation::Update, target.id()).await?;
-        steps.push(PlanStep {
-            description: format!(
-                "APT simulation changes {} package(s) and removes {}.",
-                transaction.installs.len() + transaction.upgrades.len(),
-                transaction.removals.len()
-            ),
-            command_summary: "apt-get -s install (verified again before apply)".into(),
-        });
-        Some(transaction.fingerprint)
-    } else {
-        None
+    let fingerprint = match (&target, protection.protected) {
+        (OperationTarget::Apt { package_id }, false) => {
+            let transaction = apt_transaction::simulate(Operation::Update, package_id).await?;
+            steps.push(PlanStep {
+                description: format!(
+                    "APT simulation changes {} package(s) and removes {}.",
+                    transaction.installs.len() + transaction.upgrades.len(),
+                    transaction.removals.len()
+                ),
+                command_summary: "apt-get -s install (verified again before apply)".into(),
+            });
+            Some(transaction.fingerprint)
+        }
+        (OperationTarget::Dnf { package_id }, false) => {
+            let transaction = dnf_transaction::simulate(Operation::Update, package_id).await?;
+            steps.push(PlanStep {
+                description: format!(
+                    "DNF changes {} package(s) and removes {}.",
+                    transaction.installs.len() + transaction.upgrades.len(),
+                    transaction.removals.len()
+                ),
+                command_summary: format!(
+                    "dnf5 -C --assumeno upgrade -- {package_id} (verified again before apply)"
+                ),
+            });
+            Some(transaction.fingerprint)
+        }
+        _ => None,
     };
     Ok(OperationPlan {
         plan_id: new_plan_id(),
@@ -99,7 +114,7 @@ pub async fn preview(pkg: &InstalledPackage) -> Result<OperationPlan> {
         protection_reason: protection.reason,
         steps,
         created_at_ms: now_ms(),
-        apt_transaction_fingerprint: fingerprint,
+        transaction_fingerprint: fingerprint,
         snap_details: None,
         cleanup: Default::default(),
     })
@@ -131,6 +146,19 @@ fn build_steps(
                 ),
                 command_summary: format!(
                     "pkexec env DEBIAN_FRONTEND=noninteractive apt install -y {package_id}"
+                ),
+            }],
+        ),
+        OperationTarget::Dnf { package_id } => (
+            AuthMethod::Pkexec,
+            vec![PlanStep {
+                description: format!(
+                    "Update DNF package '{package_id}' from {} to {version}.",
+                    pkg.version
+                ),
+                command_summary: format!(
+                    "pkexec dnf5 {}",
+                    dnf_transaction::update_args(package_id).join(" ")
                 ),
             }],
         ),
@@ -249,6 +277,16 @@ pub async fn apply(
             run_elevated(
                 "apt",
                 &["install", "-y", package_id],
+                AuthMethod::Pkexec,
+                UPDATE_TIMEOUT,
+                on_line,
+            )
+            .await
+        }
+        OperationTarget::Dnf { package_id } => {
+            run_elevated(
+                crate::domain::rpm::DNF,
+                &dnf_transaction::update_args(package_id),
                 AuthMethod::Pkexec,
                 UPDATE_TIMEOUT,
                 on_line,
@@ -431,7 +469,7 @@ mod tests {
             protection_reason: None,
             steps: vec![],
             created_at_ms: 0,
-            apt_transaction_fingerprint: Some("fingerprint".into()),
+            transaction_fingerprint: Some("fingerprint".into()),
             snap_details: None,
             cleanup: Default::default(),
         }
@@ -459,6 +497,28 @@ mod tests {
     #[test]
     fn revalidate_accepts_unknown_update_state_when_version_is_known() {
         assert!(revalidate(&plan("1.0"), &present(Some("1.0"), None)).is_ok());
+    }
+
+    #[test]
+    fn dnf_update_command_uses_the_checked_package_information() {
+        let mut package = InstalledPackage::new(PackageSource::Dnf, "htop");
+        package.version = "3.5.3-1.fc45".into();
+        package.update_version = Some("3.5.4-1.fc45".into());
+        let target = OperationTarget::from_package(&package).unwrap();
+        let (auth, steps) = build_steps(&package, &target, false);
+        assert_eq!(auth, AuthMethod::Pkexec);
+        assert_eq!(
+            steps[0].command_summary,
+            "pkexec dnf5 upgrade -y --setopt=metadata_expire=never -- htop"
+        );
+    }
+
+    #[test]
+    fn protected_dnf_packages_cannot_be_updated() {
+        let mut package = InstalledPackage::new(PackageSource::Dnf, "systemd");
+        package.version = "258-1.fc45".into();
+        let target = OperationTarget::from_package(&package).unwrap();
+        assert!(safety::check_target(&target).protected);
     }
 
     #[test]

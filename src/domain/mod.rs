@@ -11,6 +11,7 @@ pub mod operations;
 pub mod package;
 pub mod package_details;
 pub mod package_files;
+pub mod rpm;
 pub mod safety;
 pub mod scanner;
 pub mod snap_details;

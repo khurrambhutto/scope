@@ -256,7 +256,7 @@ async fn install_preview(pkg: &InstalledPackage) -> anyhow::Result<OperationPlan
         protection_reason: None,
         steps: install_steps(&install),
         created_at_ms: crate::domain::operations::now_ms(),
-        apt_transaction_fingerprint: None,
+        transaction_fingerprint: None,
         snap_details: None,
         cleanup: Default::default(),
         target: OperationTarget::AppImageInstall {
@@ -316,28 +316,35 @@ pub fn spawn_apply(
 
             let _ = tx.unbounded_send(OpMsg::Stage(OperationStage::Verifying));
             if let Some(expected) = plan
-                .apt_transaction_fingerprint
+                .transaction_fingerprint
                 .as_deref()
                 .filter(|_| !matches!(plan.target, OperationTarget::DebInstall { .. }))
             {
-                let transaction = match crate::domain::operations::apt_transaction::simulate(
+                let source = crate::theme::source_label(plan.target.source());
+                let fingerprint = match crate::domain::operations::transaction_fingerprint(
                     plan.operation,
-                    plan.target.id(),
+                    &plan.target,
                 )
                 .await
                 {
-                    Ok(transaction) => transaction,
-                    Err(error) => {
+                    Some(Ok(fingerprint)) => fingerprint,
+                    Some(Err(error)) => {
                         let _ = tx.unbounded_send(OpMsg::Done(failed(format!(
-                            "Could not re-simulate the APT transaction: {error}"
+                            "Could not check the {source} changes again: {error}"
                         ))));
                         return;
                     }
+                    None => {
+                        let _ = tx.unbounded_send(OpMsg::Done(failed(
+                            "This plan can't be checked again. Preview it again.",
+                        )));
+                        return;
+                    }
                 };
-                if transaction.fingerprint != expected {
-                    let _ = tx.unbounded_send(OpMsg::Done(failed(
-                        "The APT transaction changed since preview. Preview it again.",
-                    )));
+                if fingerprint != expected {
+                    let _ = tx.unbounded_send(OpMsg::Done(failed(format!(
+                        "The {source} changes are different from the preview. Preview it again."
+                    ))));
                     return;
                 }
             }
@@ -578,7 +585,7 @@ mod tests {
             protection_reason: None,
             steps: Vec::new(),
             created_at_ms: 0,
-            apt_transaction_fingerprint: None,
+            transaction_fingerprint: None,
             snap_details: None,
             cleanup: Default::default(),
         }

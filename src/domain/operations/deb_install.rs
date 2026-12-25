@@ -222,7 +222,7 @@ pub async fn preview(source: &Path) -> Result<OperationPlan> {
         protection_reason: None,
         steps,
         created_at_ms: super::now_ms(),
-        apt_transaction_fingerprint: Some(transaction.fingerprint),
+        transaction_fingerprint: Some(transaction.fingerprint),
         snap_details: None,
         cleanup: Default::default(),
         target: OperationTarget::DebInstall {
@@ -311,12 +311,12 @@ pub async fn apply(
     if plan.operation != Operation::Install || plan.protected {
         bail!("Not an allowed installation plan");
     }
-    if plan.apt_transaction_fingerprint.is_none() {
+    if plan.transaction_fingerprint.is_none() {
         bail!("The installation plan has no verified APT transaction. Preview again.");
     }
     let archive = verified_archive(install).await?;
     let transaction = transaction(&archive, &install.package_id).await?;
-    if plan.apt_transaction_fingerprint.as_deref() != Some(transaction.fingerprint.as_str()) {
+    if plan.transaction_fingerprint.as_deref() != Some(transaction.fingerprint.as_str()) {
         bail!("The APT transaction changed since preview. Open the .deb again.");
     }
     let mut result = system::run_elevated(

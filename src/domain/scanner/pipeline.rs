@@ -105,7 +105,7 @@ pub(super) async fn scan_sources(
     for package in &mut packages {
         if matches!(
             package.source,
-            PackageSource::Apt | PackageSource::Snap | PackageSource::Flatpak
+            PackageSource::Apt | PackageSource::Dnf | PackageSource::Snap | PackageSource::Flatpak
         ) || crate::domain::tool_managers::is_tool_source(package.source)
             || package.appimage_installation.is_some()
         {
@@ -182,6 +182,10 @@ fn set_source_availability(availability: &mut ScanAvailability, outcome: &ScanOu
             availability.apt = outcome.available;
             availability.apt_error = outcome.error.clone();
         }
+        PackageSource::Dnf => {
+            availability.dnf = outcome.available;
+            availability.dnf_error = outcome.error.clone();
+        }
         PackageSource::Snap => {
             availability.snap = outcome.available;
             availability.snap_error = outcome.error.clone();
@@ -250,7 +254,7 @@ mod tests {
         ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
             Box::pin(async move {
                 let mut package = InstalledPackage::new(PackageSource::Apt, "desktop-fixture");
-                package.apt_automatic = true;
+                package.auto_installed = true;
                 package.app_kind = AppKind::Gui;
                 report.packages.push(package);
                 anyhow::bail!("partial ownership failure")
@@ -273,7 +277,7 @@ mod tests {
             vec![Box::new(DesktopInventory)],
             tokio::task::spawn_blocking(DesktopIndex::empty),
             |(packages, availability)| {
-                assert!(packages[0].apt_automatic);
+                assert!(packages[0].auto_installed);
                 assert!(!packages[0].has_update);
                 assert!(availability
                     .apt_error

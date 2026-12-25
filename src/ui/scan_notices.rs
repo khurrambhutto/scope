@@ -22,6 +22,7 @@ impl ScanNotices {
     ) -> Vec<(&'static str, &'a str)> {
         [
             ("APT", availability.apt_error.as_deref()),
+            ("DNF", availability.dnf_error.as_deref()),
             ("Snap", availability.snap_error.as_deref()),
             ("Flatpak", availability.flatpak_error.as_deref()),
             ("Steam", availability.steam_error.as_deref()),

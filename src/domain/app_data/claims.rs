@@ -134,15 +134,20 @@ async fn collect_inner(target: &InstalledPackage, roots: &Roots) -> Claims {
     };
     let native = [
         PackageSource::Apt,
+        PackageSource::Dnf,
         PackageSource::Snap,
         PackageSource::Flatpak,
     ];
     for source in native {
+        if source == PackageSource::Dnf && !rpm_system() {
+            continue;
+        }
         let (program, args): (&str, &[&str]) = match source {
             PackageSource::Apt => (
                 "dpkg-query",
                 &["-W", "-f=${binary:Package}\\t${db:Status-Status}\\n"],
             ),
+            PackageSource::Dnf => ("rpm", &["-qa", "--qf", "%{NAME}\\n"]),
             PackageSource::Snap => ("snap", &["list"]),
             PackageSource::Flatpak => (
                 "flatpak",
@@ -153,6 +158,7 @@ async fn collect_inner(target: &InstalledPackage, roots: &Roots) -> Claims {
         if system::resolve(program).is_none() {
             let state = match source {
                 PackageSource::Apt => PathBuf::from("/var/lib/dpkg/status"),
+                PackageSource::Dnf => PathBuf::from("/usr/lib/sysimage/rpm"),
                 PackageSource::Snap => PathBuf::from("/var/lib/snapd/state.json"),
                 _ => roots.data.join("flatpak"),
             };
@@ -335,6 +341,10 @@ pub(super) fn parse_native(
     Ok(packages)
 }
 
+fn rpm_system() -> bool {
+    system::resolve(crate::domain::rpm::DNF).is_some() || Path::new("/run/ostree-booted").exists()
+}
+
 async fn owned_paths(target: &InstalledPackage) -> Result<HashSet<PathBuf>, String> {
     if let Some(app) = &target.appimage_installation {
         return Ok(app.launchers.iter().cloned().collect());
@@ -348,6 +358,17 @@ async fn owned_paths(target: &InstalledPackage) -> Result<HashSet<PathBuf>, Stri
             if let Ok(output) = query("dpkg-query", &["-L", &target.package_id]).await {
                 paths.extend(output.lines().map(PathBuf::from));
             }
+        }
+        PackageSource::Dnf => {
+            if let Ok(output) = query("rpm", &["-ql", "--", &target.package_id]).await {
+                paths.extend(
+                    output
+                        .lines()
+                        .filter(|line| line.starts_with('/'))
+                        .map(PathBuf::from),
+                );
+            }
+            paths.extend(target.native_launchers.iter().cloned());
         }
         PackageSource::Flatpak => {
             for dir in desktop_entries::application_dirs() {

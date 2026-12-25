@@ -306,6 +306,14 @@ impl DesktopIndex {
                 .or_else(|| self.by_exec.get(&package_id.to_lowercase()))
                 .map(Arc::as_ref),
             crate::domain::package::PackageSource::Apt => self.lookup_apt(package_id, name),
+            crate::domain::package::PackageSource::Dnf => {
+                let lc = package_id.to_lowercase();
+                self.by_id
+                    .get(&lc)
+                    .or_else(|| self.by_exec.get(&lc))
+                    .map(Arc::as_ref)
+                    .or_else(|| self.lookup_owned_or_named(package_id, name, &[]))
+            }
             crate::domain::package::PackageSource::Steam => self
                 .by_steam_app_id
                 .get(package_id)
@@ -355,6 +363,13 @@ impl DesktopIndex {
                 .find(|app| self.tool_owns_launcher(installation, app))
                 .map(Arc::as_ref);
         }
+        if let Some(app) = pkg
+            .native_launchers
+            .iter()
+            .find_map(|path| self.by_path.get(path))
+        {
+            return Some(app.as_ref());
+        }
         self.lookup(pkg.source, &pkg.package_id, &pkg.name)
     }
 
@@ -367,10 +382,10 @@ impl DesktopIndex {
         let owned_files = cache
             .entry(package_id.to_string())
             .or_insert_with(|| crate::domain::package_files::list(package_id));
-        self.lookup_apt_fallback(package_id, name, owned_files)
+        self.lookup_owned_or_named(package_id, name, owned_files)
     }
 
-    fn lookup_apt_fallback(
+    fn lookup_owned_or_named(
         &self,
         package_id: &str,
         name: &str,
@@ -685,7 +700,7 @@ mod tests {
         let index = DesktopIndex::from_apps(vec![steam]);
         let files = vec![PathBuf::from("/usr/share/applications/steam.desktop")];
 
-        let found = index.lookup_apt_fallback("steam-launcher", "steam-launcher", &files);
+        let found = index.lookup_owned_or_named("steam-launcher", "steam-launcher", &files);
 
         assert_eq!(found.map(|app| app.name.as_str()), Some("Steam"));
     }

@@ -249,7 +249,7 @@ fn loading_labels(source: PackageSource) -> &'static [&'static str] {
             "User data",
         ],
         PackageSource::Snap => &["Application", "Older revisions", "User data", "System data"],
-        PackageSource::Apt => &["Application", "Configuration", "User data"],
+        PackageSource::Apt | PackageSource::Dnf => &["Application", "Configuration", "User data"],
         PackageSource::Flatpak => &["Application", "User data"],
         PackageSource::AppImage => &["AppImage", "User data"],
         PackageSource::Desktop => &["Launcher", "Executable", "User data"],

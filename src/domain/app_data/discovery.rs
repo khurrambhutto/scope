@@ -88,7 +88,10 @@ pub(super) fn build(pkg: &InstalledPackage, roots: &Roots, claims: &Claims) -> C
     if let Some(rule) = catalog::rule(pkg) {
         let eligible = matches!(
             pkg.source,
-            PackageSource::Apt | PackageSource::AppImage | PackageSource::Desktop
+            PackageSource::Apt
+                | PackageSource::Dnf
+                | PackageSource::AppImage
+                | PackageSource::Desktop
         );
         for place in rule.places {
             candidates.push(Candidate {

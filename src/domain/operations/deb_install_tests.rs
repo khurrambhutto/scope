@@ -276,7 +276,7 @@ async fn install_target_rejects_update_and_uninstall_routes() {
         protection_reason: None,
         steps: vec![],
         created_at_ms: 0,
-        apt_transaction_fingerprint: None,
+        transaction_fingerprint: None,
         snap_details: None,
         cleanup: Default::default(),
     };

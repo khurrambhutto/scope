@@ -15,7 +15,7 @@ const MAX_CAPTURE_BYTES: usize = 2 * 1024 * 1024;
 const MAX_LOG_BYTES: usize = 1024 * 1024;
 const MAX_LINE_BYTES: usize = 16 * 1024;
 const MAX_STREAM_LINES: usize = 2_000;
-const TRUNCATED: &str = "\n[scope] output truncated\n";
+pub const TRUNCATED: &str = "\n[scope] output truncated\n";
 
 #[derive(Debug, thiserror::Error)]
 pub enum SystemError {
