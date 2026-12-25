@@ -183,6 +183,10 @@ fn validate_transaction(transaction: &apt_transaction::AptTransaction) -> Result
 }
 
 pub async fn preview(source: &Path) -> Result<OperationPlan> {
+    anyhow::ensure!(
+        crate::domain::apt::native_system(),
+        "Installing .deb files requires a Debian-based system."
+    );
     let source = std::path::absolute(source)?;
     let archive = Archive::snapshot(source.clone()).await?;
     let output = query(

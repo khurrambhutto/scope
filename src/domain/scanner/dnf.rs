@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::future::Future;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -50,7 +50,7 @@ impl Scanner for DnfScanner {
             if report.packages.is_empty() {
                 return;
             }
-            let result = rpm::upgrades(&[]).await;
+            let result = rpm::upgrades().await;
             apply_updates(report, result);
         })
     }
@@ -69,12 +69,10 @@ async fn scan() -> Result<Vec<InstalledPackage>> {
     })
     .await
     .unwrap_or_default();
-    let (commands, services) = tokio::join!(
-        rpm::owners(&command_files),
-        rpm::owners(&service_files),
-    );
-    let commands = commands.unwrap_or_default();
-    let services = services.unwrap_or_default();
+    let (commands, services) =
+        tokio::join!(rpm::owners(&command_files), rpm::owners(&service_files),);
+    let commands = commands?;
+    let services = services?;
     Ok(rows
         .into_iter()
         .map(|row| {
@@ -106,7 +104,14 @@ fn classify(name: &str, commands: &HashSet<String>, services: &HashSet<String>) 
 fn is_support_package(name: &str) -> bool {
     name.starts_with("lib")
         || [
-            "-libs", "-devel", "-common", "-data", "-doc", "-docs", "-fonts", "-filesystem",
+            "-libs",
+            "-devel",
+            "-common",
+            "-data",
+            "-doc",
+            "-docs",
+            "-fonts",
+            "-filesystem",
         ]
         .iter()
         .any(|suffix| name.ends_with(suffix))
@@ -124,8 +129,7 @@ fn files_in(dirs: &[&str], executable: bool) -> Vec<PathBuf> {
             let Ok(metadata) = std::fs::metadata(&path) else {
                 continue;
             };
-            if metadata.is_file() && (!executable || metadata.permissions().mode() & 0o111 != 0)
-            {
+            if metadata.is_file() && (!executable || metadata.permissions().mode() & 0o111 != 0) {
                 files.push(path);
             }
         }
@@ -134,7 +138,7 @@ fn files_in(dirs: &[&str], executable: bool) -> Vec<PathBuf> {
 }
 
 async fn add_desktop_apps(report: &mut ScanReport, apps: &[DesktopApp]) -> Result<()> {
-    let paths: Vec<PathBuf> = apps
+    let paths: BTreeSet<_> = apps
         .iter()
         .map(|app| app.file_path.clone())
         .filter(|path| path.starts_with("/usr/"))
@@ -191,7 +195,11 @@ fn automatic_apps(
             let mut pkg = package(row);
             pkg.auto_installed = true;
             pkg.display_name = Some(app.name.clone());
-            pkg.description = app.comment.clone().or(Some(summary)).filter(|s| !s.is_empty());
+            pkg.description = app
+                .comment
+                .clone()
+                .or(Some(summary))
+                .filter(|s| !s.is_empty());
             pkg.app_kind = if app.terminal {
                 AppKind::Cli
             } else {
@@ -227,6 +235,45 @@ fn apply_updates(report: &mut ScanReport, result: Result<HashMap<String, String>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[ignore = "requires Fedora with the Scope RPM and htop installed"]
+    async fn live_fedora_inventory_and_preview() {
+        use crate::domain::operations::{dnf_transaction, Operation};
+        let (rows, availability) = super::super::scan_all_with_inventory(|_| {}).await.unwrap();
+        assert!(availability.dnf && !availability.apt);
+        assert_eq!(availability.dnf_error, None);
+        assert_eq!(availability.apt_error, None);
+        let scope = rows.iter().find(|pkg| pkg.key == "dnf:scope").unwrap();
+        assert_eq!(scope.display_name.as_deref(), Some("Scope"));
+        assert!(scope.icon.is_some());
+        assert_eq!(scope.app_kind, AppKind::Gui);
+        assert_eq!(
+            scope.native_launchers,
+            [PathBuf::from("/usr/share/applications/scope.desktop")]
+        );
+        let htop = rows.iter().find(|pkg| pkg.key == "dnf:htop").unwrap();
+        assert_eq!(htop.version, rpm::installed_version("htop").await.unwrap());
+        let transaction = dnf_transaction::simulate(Operation::Uninstall, "htop")
+            .await
+            .unwrap();
+        assert_eq!(transaction.removals, ["htop"]);
+        assert!(!rpm::files("htop").await.unwrap().0.is_empty());
+        if let Ok(name) = std::env::var("SCOPE_TEST_DNF_UPDATE") {
+            use crate::domain::operations::{probe, update};
+            let package = rows
+                .iter()
+                .find(|pkg| pkg.key == format!("dnf:{name}"))
+                .unwrap();
+            assert!(package.has_update);
+            let plan = update::preview(package).await.unwrap();
+            let probed = probe::probe_target(&plan).await.unwrap();
+            update::revalidate(&plan, &probed).unwrap();
+            dnf_transaction::recheck(&plan, Operation::Update)
+                .await
+                .unwrap();
+        }
+    }
 
     fn app(path: &str, name: &str, terminal: bool) -> DesktopApp {
         DesktopApp {
@@ -265,7 +312,12 @@ mod tests {
 
     #[test]
     fn support_packages_are_not_listed_as_tools() {
-        for name in ["glibc-langpack-en", "python3-devel", "gimp-libs", "dejavu-fonts"] {
+        for name in [
+            "glibc-langpack-en",
+            "python3-devel",
+            "gimp-libs",
+            "dejavu-fonts",
+        ] {
             assert!(is_support_package(name), "{name}");
         }
         assert!(!is_support_package("htop"));
@@ -328,7 +380,10 @@ mod tests {
         }
         apply_updates(
             &mut report,
-            Ok(HashMap::from([("curl".to_string(), "8.21.0-9.fc45".to_string())])),
+            Ok(HashMap::from([(
+                "curl".to_string(),
+                "8.21.0-9.fc45".to_string(),
+            )])),
         );
         assert!(!report.packages[0].has_update);
         assert_eq!(report.packages[0].update_note, None);

@@ -7,8 +7,8 @@ use crate::domain::safety;
 use crate::domain::system::run_elevated;
 
 use super::{
-    apt_transaction, dnf_transaction, new_plan_id, now_ms, AuthMethod, Operation, OperationPlan, OperationResult,
-    OperationTarget, PlanStep,
+    apt_transaction, dnf_transaction, new_plan_id, now_ms, AuthMethod, Operation, OperationPlan,
+    OperationResult, OperationTarget, PlanStep,
 };
 
 const UPDATE_TIMEOUT: Duration = Duration::from_secs(300);
@@ -87,6 +87,13 @@ pub async fn preview(pkg: &InstalledPackage) -> Result<OperationPlan> {
         }
         (OperationTarget::Dnf { package_id }, false) => {
             let transaction = dnf_transaction::simulate(Operation::Update, package_id).await?;
+            if transaction.target_version.as_ref() != pkg.update_version.as_ref() {
+                anyhow::bail!("The DNF update changed. Rescan before updating.");
+            }
+            steps[0].command_summary = format!(
+                "pkexec dnf5 {}",
+                transaction.update_args(package_id).join(" ")
+            );
             steps.push(PlanStep {
                 description: format!(
                     "DNF changes {} package(s) and removes {}.",
@@ -160,10 +167,7 @@ fn build_steps(
                     "Update DNF package '{package_id}' from {} to {version}.",
                     pkg.version
                 ),
-                command_summary: format!(
-                    "pkexec dnf5 {}",
-                    dnf_transaction::update_args(package_id).join(" ")
-                ),
+                command_summary: String::new(),
             }],
         ),
         OperationTarget::Snap { package_id } => (
@@ -248,6 +252,10 @@ pub fn revalidate(plan: &OperationPlan, probed: &super::probe::ProbedPackage) ->
         }
         return Ok(());
     }
+    if matches!(plan.target, OperationTarget::Dnf { .. }) && plan.transaction_fingerprint.is_none()
+    {
+        anyhow::bail!("Missing DNF transaction. Preview it again.");
+    }
     if probed.has_update == Some(false) {
         anyhow::bail!("'{}' no longer has an update.", plan.display_name)
     }
@@ -296,14 +304,32 @@ pub async fn apply(
             .await
         }
         OperationTarget::Dnf { package_id } => {
-            run_elevated(
+            let transaction = match dnf_transaction::recheck(plan, Operation::Update).await {
+                Ok(transaction) => transaction,
+                Err(error) => return OperationResult::failed(error.to_string()),
+            };
+            let args = transaction.update_args(package_id);
+            let args: Vec<_> = args.iter().map(String::as_str).collect();
+            let mut result = run_elevated(
                 crate::domain::rpm::DNF,
-                &dnf_transaction::update_args(package_id),
+                &args,
                 AuthMethod::Pkexec,
                 UPDATE_TIMEOUT,
                 on_line,
             )
-            .await
+            .await;
+            if result.success
+                && !crate::domain::rpm::installed_version(package_id)
+                    .await
+                    .is_ok_and(|version| version == plan.target_version)
+            {
+                result.success = false;
+                result.message = format!(
+                    "Could not verify that {package_id} was updated to {}.",
+                    plan.target_version
+                );
+            }
+            result
         }
         OperationTarget::Snap { package_id } => {
             let result = run_elevated(
@@ -515,17 +541,37 @@ mod tests {
     }
 
     #[test]
-    fn dnf_update_command_uses_the_checked_package_information() {
-        let mut package = InstalledPackage::new(PackageSource::Dnf, "htop");
-        package.version = "3.5.3-1.fc45".into();
-        package.update_version = Some("3.5.4-1.fc45".into());
-        let target = OperationTarget::from_package(&package).unwrap();
-        let (auth, steps) = build_steps(&package, &target, false);
-        assert_eq!(auth, AuthMethod::Pkexec);
-        assert_eq!(
-            steps[0].command_summary,
-            "pkexec dnf5 upgrade -y --setopt=metadata_expire=never -- htop"
-        );
+    fn dnf_revalidation_requires_the_same_installation_and_fingerprint() {
+        let mut plan = plan("1.0-1.fc45");
+        plan.target = OperationTarget::Dnf {
+            package_id: "htop".into(),
+        };
+        let probe = present(Some("1.0-1.fc45"), None);
+        assert!(revalidate(&plan, &probe).is_ok());
+        assert!(revalidate(&plan, &present(Some("1.0-2.fc45"), None)).is_err());
+        plan.transaction_fingerprint = None;
+        assert!(revalidate(&plan, &probe).is_err());
+    }
+
+    #[test]
+    fn dnf_recheck_binds_the_candidate_and_the_whole_transaction() {
+        let transaction = dnf_transaction::parse(
+            include_str!("fixtures/fedora45-vim.txt"),
+            "",
+            Operation::Update,
+            "vim-minimal",
+        )
+        .unwrap();
+        let mut plan = plan("2:9.2.1202-1.fc45");
+        plan.target = OperationTarget::Dnf {
+            package_id: "vim-minimal".into(),
+        };
+        plan.target_version = "2:9.2.1514-1.fc45".into();
+        assert!(!transaction.matches_plan(&plan));
+        plan.transaction_fingerprint = Some(transaction.fingerprint.clone());
+        assert!(transaction.matches_plan(&plan));
+        plan.target_version = "other".into();
+        assert!(!transaction.matches_plan(&plan));
     }
 
     #[test]

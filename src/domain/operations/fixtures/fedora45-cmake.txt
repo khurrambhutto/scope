@@ -1,0 +1,8 @@
+Package     Arch   Version        Repository      Size
+Removing:
+ cmake      x86_64 0:4.3.0-7.fc45 updates     40.4 MiB
+Removing dependent packages:
+ cmake-data noarch 0:4.3.0-7.fc45 updates      9.4 MiB
+
+Transaction Summary:
+ Removing:           2 packages

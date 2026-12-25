@@ -50,7 +50,7 @@ where
                 bail!("Invalid package identity for uninstall verification");
             }
             Query {
-                program: "rpm",
+                program: "/usr/bin/rpm",
                 args: vec![
                     "-q".into(),
                     "--qf".into(),
@@ -159,6 +159,7 @@ fn verify_apt(package: &str, output: &ProcessOutput) -> Result<()> {
 
 fn verify_dnf(package: &str, output: &ProcessOutput) -> Result<()> {
     if output.exit_code == Some(1)
+        && output.stderr.trim().is_empty()
         && output.stdout.trim() == format!("package {package} is not installed")
     {
         return Ok(());
@@ -243,7 +244,7 @@ mod tests {
             package_id: "htop".into(),
         };
         verify_with(&target, |query| async move {
-            assert_eq!(query.program, "rpm");
+            assert_eq!(query.program, "/usr/bin/rpm");
             assert_eq!(query.args, ["-q", "--qf", "%{NAME}\n", "--", "htop"]);
             Ok(output(false, "package htop is not installed\n", ""))
         })
@@ -253,7 +254,11 @@ mod tests {
 
     #[test]
     fn dnf_removal_must_leave_the_package_absent() {
-        assert!(verify_dnf("htop", &output(false, "package htop is not installed\n", "")).is_ok());
+        assert!(verify_dnf(
+            "htop",
+            &output(false, "package htop is not installed\n", "")
+        )
+        .is_ok());
         assert!(verify_dnf("htop", &output(true, "htop\n", "")).is_err());
         assert!(verify_dnf("htop", &output(false, "", "error: rpmdb open failed")).is_err());
         assert!(verify_dnf("htop", &output(false, "package vim is not installed\n", "")).is_err());

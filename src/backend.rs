@@ -306,33 +306,26 @@ pub fn spawn_apply(
             if let Some(expected) = plan
                 .transaction_fingerprint
                 .as_deref()
-                .filter(|_| !matches!(plan.target, OperationTarget::DebInstall { .. }))
+                .filter(|_| matches!(plan.target, OperationTarget::Apt { .. }))
             {
-                let source = crate::theme::source_label(plan.target.source());
-                let fingerprint = match crate::domain::operations::transaction_fingerprint(
+                let transaction = match crate::domain::operations::apt_transaction::simulate(
                     plan.operation,
-                    &plan.target,
+                    plan.target.id(),
                 )
                 .await
                 {
-                    Some(Ok(fingerprint)) => fingerprint,
-                    Some(Err(error)) => {
+                    Ok(transaction) => transaction,
+                    Err(error) => {
                         let _ = tx.unbounded_send(OpMsg::Done(OperationResult::failed(format!(
-                            "Could not check the {source} changes again: {error}"
+                            "Could not re-simulate the APT transaction: {error}"
                         ))));
                         return;
                     }
-                    None => {
-                        let _ = tx.unbounded_send(OpMsg::Done(OperationResult::failed(
-                            "This plan can't be checked again. Preview it again.",
-                        )));
-                        return;
-                    }
                 };
-                if fingerprint != expected {
-                    let _ = tx.unbounded_send(OpMsg::Done(OperationResult::failed(format!(
-                        "The {source} changes are different from the preview. Preview it again."
-                    ))));
+                if transaction.fingerprint != expected {
+                    let _ = tx.unbounded_send(OpMsg::Done(OperationResult::failed(
+                        "The APT transaction changed since preview. Preview it again.",
+                    )));
                     return;
                 }
             }

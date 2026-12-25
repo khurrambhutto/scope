@@ -139,7 +139,9 @@ async fn collect_inner(target: &InstalledPackage, roots: &Roots) -> Claims {
         PackageSource::Flatpak,
     ];
     for source in native {
-        if source == PackageSource::Dnf && !rpm_system() {
+        if (source == PackageSource::Dnf && !crate::domain::rpm::fedora())
+            || (source == PackageSource::Apt && !crate::domain::apt::native_system())
+        {
             continue;
         }
         let (program, args): (&str, &[&str]) = match source {
@@ -147,7 +149,7 @@ async fn collect_inner(target: &InstalledPackage, roots: &Roots) -> Claims {
                 "dpkg-query",
                 &["-W", "-f=${binary:Package}\\t${db:Status-Status}\\n"],
             ),
-            PackageSource::Dnf => ("rpm", &["-qa", "--qf", "%{NAME}\\n"]),
+            PackageSource::Dnf => ("/usr/bin/rpm", &["-qa", "--qf", "%{NAME}\\n"]),
             PackageSource::Snap => ("snap", &["list"]),
             PackageSource::Flatpak => (
                 "flatpak",
@@ -323,7 +325,10 @@ pub(super) fn parse_native(
         } else {
             line.trim()
         };
-        if id.is_empty() || id.contains(char::is_whitespace) {
+        if id.is_empty()
+            || id.contains(char::is_whitespace)
+            || (source == PackageSource::Dnf && !crate::domain::safety::is_valid_dnf_name(id))
+        {
             return Err("Ownership inventory contains an invalid identity.".into());
         }
         let mut pkg = InstalledPackage::new(source, id);
@@ -339,10 +344,6 @@ pub(super) fn parse_native(
         packages.push(pkg);
     }
     Ok(packages)
-}
-
-fn rpm_system() -> bool {
-    system::resolve(crate::domain::rpm::DNF).is_some() || Path::new("/run/ostree-booted").exists()
 }
 
 async fn owned_paths(
@@ -369,7 +370,8 @@ async fn owned_paths(
             paths.extend(output.lines().map(PathBuf::from));
         }
         PackageSource::Dnf => {
-            if let Ok(output) = query("rpm", &["-ql", "--", &target.package_id]).await {
+            if installed.iter().any(|pkg| pkg.key == target.key) {
+                let output = query("/usr/bin/rpm", &["-ql", "--", &target.package_id]).await?;
                 paths.extend(
                     output
                         .lines()
@@ -377,7 +379,6 @@ async fn owned_paths(
                         .map(PathBuf::from),
                 );
             }
-            paths.extend(target.native_launchers.iter().cloned());
         }
         PackageSource::Flatpak => {
             for dir in desktop_entries::application_dirs() {

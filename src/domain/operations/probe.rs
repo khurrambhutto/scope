@@ -104,19 +104,10 @@ pub async fn probe_package(
 }
 
 async fn probe_dnf(name: &str) -> Result<ProbedPackage> {
-    let Some(installed) = crate::domain::rpm::installed(&[name.to_string()])
-        .await?
-        .into_iter()
-        .find(|row| row.name == name)
-    else {
-        return Ok(ProbedPackage::absent());
-    };
-    let mut probed = ProbedPackage::installed(Some(installed.version));
-    probed.has_update = crate::domain::rpm::upgrades(&[name])
-        .await
-        .ok()
-        .map(|upgrades| upgrades.contains_key(name));
-    Ok(probed)
+    // The transaction simulation verifies the candidate, independently of inventory.
+    Ok(ProbedPackage::installed(Some(
+        crate::domain::rpm::installed_version(name).await?,
+    )))
 }
 
 async fn probe_apt(pkg: &str) -> Result<ProbedPackage> {

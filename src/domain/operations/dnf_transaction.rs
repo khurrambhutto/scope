@@ -17,8 +17,41 @@ pub fn uninstall_args(package_id: &str) -> [&str; 6] {
     ["-C", "remove", "-y", KEEP_DEPENDENCIES, "--", package_id]
 }
 
-pub fn update_args(package_id: &str) -> [&str; 5] {
-    ["upgrade", "-y", USE_CHECKED_METADATA, "--", package_id]
+impl DnfTransaction {
+    pub fn update_args(&self, package_id: &str) -> Vec<String> {
+        vec![
+            "upgrade".into(),
+            "-y".into(),
+            USE_CHECKED_METADATA.into(),
+            format!("--setopt=*.includepkgs={}", self.inbound.join(",")),
+            "--".into(),
+            format!(
+                "{package_id}-{}",
+                self.target_version.as_deref().unwrap_or_default()
+            ),
+        ]
+    }
+
+    pub(super) fn matches_plan(&self, plan: &super::OperationPlan) -> bool {
+        plan.transaction_fingerprint.as_ref() == Some(&self.fingerprint)
+            && (plan.operation == Operation::Uninstall
+                || self.target_version.as_ref() == Some(&plan.target_version))
+    }
+}
+
+pub async fn recheck(plan: &super::OperationPlan, operation: Operation) -> Result<DnfTransaction> {
+    if plan.operation != operation
+        || operation == Operation::Install
+        || plan.protected
+        || plan.transaction_fingerprint.is_none()
+    {
+        bail!("Missing or invalid DNF plan. Preview it again.");
+    }
+    let transaction = simulate(plan.operation, plan.target.id()).await?;
+    if !transaction.matches_plan(plan) {
+        bail!("The DNF transaction changed. Preview it again.");
+    }
+    Ok(transaction)
 }
 
 fn simulation_args(operation: Operation, package_id: &str) -> Vec<&str> {
@@ -43,28 +76,31 @@ pub struct DnfTransaction {
     pub upgrades: Vec<String>,
     pub removals: Vec<String>,
     pub fingerprint: String,
+    pub target_version: Option<String>,
+    inbound: Vec<String>,
 }
 
 pub async fn simulate(operation: Operation, package_id: &str) -> Result<DnfTransaction> {
-    if !safety::is_valid_dnf_name(package_id) {
+    if !crate::domain::rpm::is_available() || !safety::is_valid_dnf_name(package_id) {
         bail!("This package name is not valid.");
     }
     let output = capture_output_env(
-        DNF,
+        &format!("/usr/bin/{DNF}"),
         &simulation_args(operation, package_id),
         &[("LC_ALL", "C")],
         SIMULATION_TIMEOUT,
     )
     .await?;
-    if output.exit_code.is_none() {
+    if output.exit_code != Some(1)
+        || (!output
+            .stderr
+            .trim_end()
+            .ends_with("Operation aborted by the user.")
+            && resolve_problem(&output.stderr).is_none())
+    {
         bail!("The DNF check stopped before it finished.");
     }
-    parse(
-        &output.stdout,
-        &output.stderr,
-        operation,
-        package_id,
-    )
+    parse(&output.stdout, &output.stderr, operation, package_id)
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -72,25 +108,17 @@ enum Action {
     Install,
     Upgrade,
     Remove,
-    Other,
 }
 
 fn section(header: &str) -> Option<Action> {
-    let header = header.strip_suffix(':')?;
-    Some(if header.starts_with("Removing") {
-        Action::Remove
-    } else if header.starts_with("Upgrading") {
-        Action::Upgrade
-    } else if header.starts_with("Installing")
-        || header.starts_with("Reinstalling")
-        || header.starts_with("Downgrading")
-    {
-        Action::Install
-    } else if header.starts_with("Changing reason") {
-        Action::Other
-    } else {
-        return None;
-    })
+    match header {
+        "Removing:" | "Removing dependent packages:" => Some(Action::Remove),
+        "Upgrading:" | "Upgrading dependencies:" => Some(Action::Upgrade),
+        "Installing:" | "Installing dependencies:" | "Installing weak dependencies:" => {
+            Some(Action::Install)
+        }
+        _ => None,
+    }
 }
 
 pub fn parse(
@@ -99,98 +127,128 @@ pub fn parse(
     operation: Operation,
     package_id: &str,
 ) -> Result<DnfTransaction> {
-    let messages = format!("{stdout}\n{stderr}");
-    if let Some(problem) = resolve_problem(&messages) {
+    if let Some(problem) = resolve_problem(stderr) {
         bail!("DNF can't make this change: {problem}");
     }
+    if stderr.lines().any(|line| line.trim() == "Nothing to do.") {
+        bail!("DNF found no changes for {package_id}.");
+    }
+    let invalid = || anyhow::anyhow!("DNF's transaction could not be verified.");
+    let (table, summary) = stdout
+        .split_once("Transaction Summary:")
+        .ok_or_else(invalid)?;
+    let mut lines = table.lines();
+    if !lines.next().is_some_and(|line| {
+        line.split_whitespace()
+            .eq(["Package", "Arch", "Version", "Repository", "Size"])
+    }) {
+        bail!(invalid());
+    }
+    let mut inbound = Vec::new();
     let mut installs = Vec::new();
     let mut upgrades = Vec::new();
     let mut removals = Vec::new();
+    let mut target_version = None;
     let mut rows = Vec::new();
-    let mut in_table = false;
     let mut current = None;
-    let mut summary = false;
-    for line in stdout.lines() {
-        let trimmed = line.trim();
-        if !in_table {
-            in_table = trimmed.starts_with("Package ") && trimmed.contains(" Version ");
-            continue;
-        }
-        if trimmed.is_empty() {
-            continue;
-        }
-        if trimmed == "Transaction Summary:" {
-            summary = true;
-            break;
-        }
+    let mut pending = None;
+    let mut seen = std::collections::HashSet::new();
+    for line in lines.filter(|line| !line.trim().is_empty()) {
         if !line.starts_with(' ') {
-            current = Some(section(trimmed).ok_or_else(|| {
-                anyhow::anyhow!("DNF planned a change Scope doesn't recognize: {trimmed}")
-            })?);
+            current = Some(section(line.trim()).ok_or_else(invalid)?);
             continue;
         }
-        let Some(action) = current else {
-            bail!("DNF's plan could not be read.");
+        let action = current.ok_or_else(invalid)?;
+        let columns: Vec<_> = line.split_whitespace().collect();
+        let (replacing, fields) = match columns.as_slice() {
+            ["replacing", rest @ ..] => (true, rest),
+            fields => (false, fields),
         };
-        let columns: Vec<_> = trimmed.split_whitespace().collect();
-        if columns.first() == Some(&"replacing") {
-            let Some(name) = columns.get(1) else {
-                bail!("DNF's plan could not be read.");
-            };
-            rows.push(format!("replacing {}", columns[1..].join(" ")));
-            removals.push(name.to_string());
-            continue;
+        let &[name, arch, evr, repo, size, unit] = fields else {
+            bail!(invalid());
+        };
+        if !safety::is_valid_dnf_name(name)
+            || !crate::domain::rpm::valid_evr(evr)
+            || !arch.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            || repo.contains('…')
+            || !size.parse::<f64>().is_ok_and(|n| n.is_finite() && n >= 0.)
+            || !matches!(unit, "B" | "KiB" | "MiB" | "GiB" | "TiB")
+        {
+            bail!(invalid());
         }
-        if columns.len() < 5 || !safety::is_valid_dnf_name(columns[0]) {
-            bail!("DNF's plan could not be read.");
-        }
-        let name = columns[0].to_string();
-        rows.push(format!("{} {}", label(action), columns[..3].join(" ")));
-        match action {
-            Action::Install => installs.push(name),
-            Action::Upgrade => upgrades.push(name),
-            Action::Remove => removals.push(name),
-            Action::Other => {}
-        }
-    }
-    if !summary {
-        if messages.lines().any(|line| line.trim() == "Nothing to do.") {
-            bail!(match operation {
-                Operation::Uninstall => format!("{package_id} is not installed."),
-                Operation::Update | Operation::Install => {
-                    format!("No update is available for {package_id} right now.")
-                }
-            });
-        }
-        bail!("DNF's plan could not be read.");
-    }
-    for list in [&mut installs, &mut upgrades, &mut removals] {
-        list.sort();
-        list.dedup();
-    }
-    removals.retain(|name| !upgrades.contains(name) && !installs.contains(name));
-    let target_present = match operation {
-        Operation::Uninstall => removals.iter().any(|name| name == package_id),
-        Operation::Update | Operation::Install => upgrades.iter().any(|name| name == package_id),
-    };
-    if !target_present {
-        bail!("DNF's plan doesn't include {package_id}.");
-    }
-    for name in removals.iter().map(String::as_str).chain([package_id]) {
         let protection = safety::check_package(PackageSource::Dnf, name);
         if protection.protected {
             bail!(protection
                 .reason
                 .unwrap_or_else(|| format!("'{name}' is protected.")));
         }
+        if replacing {
+            // Other obsoletes would remove an app without showing it in the update dialog.
+            if pending.take() != Some((name, arch)) || action != Action::Upgrade {
+                bail!("DNF would replace another package. Use DNF directly.");
+            }
+        } else {
+            if pending.is_some() || !seen.insert(name) {
+                bail!(invalid());
+            }
+            if operation == Operation::Update {
+                inbound.push(format!("{name}-{evr}.{arch}"));
+            }
+            match (operation, action) {
+                (Operation::Uninstall, Action::Remove) => removals.push(name.to_owned()),
+                (Operation::Update, Action::Upgrade) => {
+                    pending = Some((name, arch));
+                    upgrades.push(name.to_owned());
+                    if name == package_id {
+                        target_version = Some(evr.strip_prefix("0:").unwrap_or(evr).to_owned());
+                    }
+                }
+                (Operation::Update, Action::Install) => installs.push(name.to_owned()),
+                _ => bail!("DNF planned unexpected package changes. Use DNF directly."),
+            }
+        }
+        rows.push(format!(
+            "{} {name} {arch} {evr} {repo}",
+            if replacing { "replace" } else { label(action) }
+        ));
+    }
+    let mut counts = std::collections::HashMap::new();
+    for line in summary.lines().filter(|line| !line.trim().is_empty()) {
+        let fields: Vec<_> = line.split_whitespace().collect();
+        let [verb, count, "package" | "packages"] = fields.as_slice() else {
+            bail!(invalid());
+        };
+        let count = count.parse::<usize>()?;
+        if count == 0 || counts.insert(*verb, count).is_some() {
+            bail!(invalid());
+        }
+    }
+    for (verb, expected) in [
+        ("Removing:", removals.len()),
+        ("Upgrading:", upgrades.len()),
+        ("Replacing:", upgrades.len()),
+        ("Installing:", installs.len()),
+    ] {
+        if counts.remove(verb).unwrap_or(0) != expected {
+            bail!(invalid());
+        }
+    }
+    if pending.is_some()
+        || !counts.is_empty()
+        || !seen.contains(package_id)
+        || (operation == Operation::Update && target_version.is_none())
+    {
+        bail!(invalid());
     }
     rows.sort();
     let fingerprint = format!("{:x}", Sha256::digest(rows.join("\n").as_bytes()));
     Ok(DnfTransaction {
+        inbound,
         installs,
         upgrades,
         removals,
         fingerprint,
+        target_version,
     })
 }
 
@@ -199,7 +257,6 @@ fn label(action: Action) -> &'static str {
         Action::Install => "install",
         Action::Upgrade => "upgrade",
         Action::Remove => "remove",
-        Action::Other => "other",
     }
 }
 
@@ -224,40 +281,11 @@ fn resolve_problem(messages: &str) -> Option<String> {
 mod tests {
     use super::*;
 
-    const REMOVE_HTOP: &str = "Package Arch   Version        Repository      Size
-Removing:
- htop   x86_64 0:3.5.3-1.fc45 fedora     520.8 KiB
-
-Transaction Summary:
- Removing:           1 package
-
-After this operation, 521 KiB will be freed (install 0 B, remove 521 KiB).
-Operation aborted by the user.
-";
-
-    const REMOVE_GTK4: &str = "Package                           Arch   Version            Repository      Size
-Removing:
- gtk4                             x86_64 0:4.24.1-1.fc45    fedora      29.2 MiB
-Removing dependent packages:
- gnome-calculator                 x86_64 0:51.1-1.fc45      updates      8.7 MiB
-
-Transaction Summary:
- Removing:           2 packages
-";
-
-    const UPGRADE_CURL: &str = "Updating and loading repositories:
-Repositories loaded.
-Package              Arch   Version         Repository                            Size
-Upgrading:
- curl                x86_64 0:8.21.0-9.fc45 updates                          487.9 KiB
-   replacing curl    x86_64 0:8.21.0-8.fc45 b704409885364945b3d86ac354cb16b4 487.9 KiB
- libcurl             x86_64 0:8.21.0-9.fc45 updates                            1.1 MiB
-   replacing libcurl x86_64 0:8.21.0-8.fc45 b704409885364945b3d86ac354cb16b4   1.1 MiB
-
-Transaction Summary:
- Upgrading:          2 packages
- Replacing:          2 packages
-";
+    // DNF 5.4.6, Fedora 45, LC_ALL=C, --assumeno (stdout).
+    const REMOVE_HTOP: &str = include_str!("fixtures/fedora45-htop.txt");
+    const REMOVE_CMAKE: &str = include_str!("fixtures/fedora45-cmake.txt");
+    const UPGRADE_CURL: &str = include_str!("fixtures/fedora45-curl.txt");
+    const UPGRADE_VIM: &str = include_str!("fixtures/fedora45-vim.txt");
 
     #[test]
     fn uninstall_keeps_dependencies_and_never_prompts() {
@@ -274,8 +302,8 @@ Transaction Summary:
     #[test]
     fn update_uses_the_package_information_that_was_checked() {
         assert_eq!(
-            update_args("curl").join(" "),
-            "upgrade -y --setopt=metadata_expire=never -- curl"
+            parse(UPGRADE_VIM, "", Operation::Update, "vim-minimal").unwrap().update_args("vim-minimal").join(" "),
+            "upgrade -y --setopt=metadata_expire=never --setopt=*.includepkgs=vim-data-2:9.2.1514-1.fc45.noarch,vim-minimal-2:9.2.1514-1.fc45.x86_64 -- vim-minimal-2:9.2.1514-1.fc45"
         );
         assert_eq!(
             simulation_args(Operation::Update, "curl").join(" "),
@@ -292,24 +320,35 @@ Transaction Summary:
 
     #[test]
     fn lists_other_apps_that_would_be_removed() {
-        let plan = parse(REMOVE_GTK4, "", Operation::Uninstall, "gtk4");
-        assert!(plan.is_err(), "gtk4 itself is protected");
-        let output = REMOVE_GTK4.replace("gtk4  ", "demo  ");
-        let plan = parse(&output, "", Operation::Uninstall, "demo").unwrap();
-        assert_eq!(plan.removals, vec!["demo", "gnome-calculator"]);
+        let plan = parse(REMOVE_CMAKE, "", Operation::Uninstall, "cmake").unwrap();
+        assert_eq!(plan.removals, vec!["cmake", "cmake-data"]);
     }
 
     #[test]
-    fn upgrade_replacements_are_not_counted_as_removals() {
-        let plan = parse(UPGRADE_CURL, "", Operation::Update, "curl").unwrap();
-        assert_eq!(plan.upgrades, vec!["curl", "libcurl"]);
+    fn checks_every_upgrade_and_replacement() {
+        let plan = parse(UPGRADE_VIM, "", Operation::Update, "vim-minimal").unwrap();
+        assert_eq!(plan.target_version.as_deref(), Some("2:9.2.1514-1.fc45"));
         assert!(plan.removals.is_empty());
-    }
-
-    #[test]
-    fn an_update_that_removes_a_protected_package_is_blocked() {
-        let output = UPGRADE_CURL.replace("   replacing libcurl", "   replacing systemd");
-        assert!(parse(&output, "", Operation::Update, "curl").is_err());
+        for bad in [
+            UPGRADE_VIM.replace("replacing vim-data", "replacing other"),
+            UPGRADE_VIM.replace("2 packages", "1 package"),
+            UPGRADE_VIM.replace("Upgrading:", "Downgrading:"),
+            UPGRADE_VIM.replace("2:9.2.1514-1.fc45", "garbage"),
+            UPGRADE_VIM.replace("vim-data", "systemd"),
+        ] {
+            assert!(parse(&bad, "", Operation::Update, "vim-minimal").is_err());
+        }
+        assert!(parse(UPGRADE_CURL, "", Operation::Update, "curl")
+            .unwrap_err()
+            .to_string()
+            .contains("libcurl"));
+        let changed = UPGRADE_VIM.replace("updates", "other");
+        assert_ne!(
+            plan.fingerprint,
+            parse(&changed, "", Operation::Update, "vim-minimal")
+                .unwrap()
+                .fingerprint
+        );
     }
 
     #[test]
@@ -334,21 +373,6 @@ Transaction Summary:
         assert_eq!(
             error.to_string(),
             "DNF can't make this change: The operation would result in removing the following protected packages: dnf5"
-        );
-    }
-
-    #[test]
-    fn nothing_to_do_is_explained_for_each_action() {
-        let output = "Updating and loading repositories:\nRepositories loaded.\nNothing to do.\n";
-        assert_eq!(
-            parse(output, "", Operation::Update, "htop").unwrap_err().to_string(),
-            "No update is available for htop right now."
-        );
-        assert_eq!(
-            parse("", "No packages to remove for argument: htop\n\nNothing to do.\n", Operation::Uninstall, "htop")
-                .unwrap_err()
-                .to_string(),
-            "htop is not installed."
         );
     }
 

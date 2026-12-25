@@ -2,6 +2,10 @@ use anyhow::{ensure, Result};
 
 use super::system::{capture_stdout_env, SCAN_TIMEOUT};
 
+pub fn native_system() -> bool {
+    !super::rpm::fedora() && std::path::Path::new("/var/lib/dpkg/status").is_file()
+}
+
 pub fn base_name(id: &str) -> &str {
     id.split_once(':').map_or(id, |(name, _)| name)
 }

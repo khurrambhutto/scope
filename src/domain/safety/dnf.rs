@@ -4,6 +4,7 @@ const CRITICAL: &[&str] = &[
     "basesystem",
     "bash",
     "bootc",
+    "ca-certificates",
     "coreutils",
     "coreutils-common",
     "coreutils-single",
@@ -26,6 +27,8 @@ const CRITICAL: &[&str] = &[
     "gnome-shell",
     "gtk3",
     "gtk4",
+    "iproute",
+    "kmod",
     "kwin",
     "lightdm",
     "login",
@@ -49,6 +52,7 @@ const CRITICAL: &[&str] = &[
     "snapd",
     "sudo",
     "system-release",
+    "tzdata",
     "util-linux",
     "util-linux-core",
     "wireplumber",
@@ -58,6 +62,7 @@ const CRITICAL: &[&str] = &[
 ];
 
 const CRITICAL_PREFIXES: &[&str] = &[
+    "crypto-policies",
     "dracut",
     "fedora-",
     "glibc",

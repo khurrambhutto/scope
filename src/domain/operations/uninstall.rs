@@ -7,8 +7,8 @@ use crate::domain::safety;
 use crate::domain::system::run_elevated;
 
 use super::{
-    apt_transaction, dnf_transaction, new_plan_id, now_ms, AuthMethod, Operation, OperationPlan, OperationResult,
-    OperationTarget, PlanStep,
+    apt_transaction, dnf_transaction, new_plan_id, now_ms, AuthMethod, Operation, OperationPlan,
+    OperationResult, OperationTarget, PlanStep,
 };
 
 const UNINSTALL_TIMEOUT: Duration = Duration::from_secs(180);
@@ -228,6 +228,12 @@ pub fn revalidate(plan: &OperationPlan, probed: &super::probe::ProbedPackage) ->
             plan.display_name
         )
     }
+    if matches!(plan.target, OperationTarget::Dnf { .. })
+        && (plan.transaction_fingerprint.is_none()
+            || probed.version.as_ref() != Some(&plan.current_version))
+    {
+        anyhow::bail!("The RPM installation changed or was not verified. Preview it again.");
+    }
     let protection = safety::check_target(&plan.target);
     if protection.protected {
         anyhow::bail!(
@@ -352,6 +358,9 @@ async fn apply_native(
             .await
         }
         OperationTarget::Dnf { package_id } => {
+            if let Err(error) = dnf_transaction::recheck(plan, Operation::Uninstall).await {
+                return OperationResult::failed(error.to_string());
+            }
             run_elevated(
                 crate::domain::rpm::DNF,
                 &dnf_transaction::uninstall_args(package_id),
@@ -472,7 +481,15 @@ mod tests {
         let target = OperationTarget::Dnf {
             package_id: "gnome-shell".into(),
         };
-        assert!(revalidate(&plan(target), &present()).is_err());
+        let mut plan = plan(target);
+        plan.transaction_fingerprint = Some("verified".into());
+        assert!(revalidate(&plan, &present()).is_err());
+        plan.target = OperationTarget::Dnf {
+            package_id: "htop".into(),
+        };
+        assert!(revalidate(&plan, &present()).is_ok());
+        plan.current_version = "changed".into();
+        assert!(revalidate(&plan, &present()).is_err());
     }
 
     #[test]

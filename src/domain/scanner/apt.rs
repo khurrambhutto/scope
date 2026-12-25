@@ -44,7 +44,9 @@ impl Scanner for AptScanner {
     }
 
     fn is_available(&self) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
-        Box::pin(async { which("dpkg-query") && which("apt-mark") })
+        Box::pin(async {
+            crate::domain::apt::native_system() && which("dpkg-query") && which("apt-mark")
+        })
     }
 
     fn scan(&self) -> Pin<Box<dyn Future<Output = Result<ScanReport>> + Send + '_>> {

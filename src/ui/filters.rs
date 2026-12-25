@@ -72,7 +72,7 @@ impl SourceFilter {
 fn source_options(
     availability: Option<&crate::domain::scanner::ScanAvailability>,
 ) -> Vec<SourceFilter> {
-    let (apt, dnf) = availability.map_or((true, false), |a| (a.apt, a.dnf));
+    let (apt, dnf) = availability.map_or((false, false), |a| (a.apt, a.dnf));
     [
         (SourceFilter::All, true),
         (SourceFilter::Apt, apt),
@@ -313,20 +313,24 @@ mod tests {
 
     #[test]
     fn the_system_package_filter_follows_the_installed_package_manager() {
-        let mut fedora = crate::domain::scanner::ScanAvailability::default();
-        fedora.dnf = true;
+        let fedora = crate::domain::scanner::ScanAvailability {
+            dnf: true,
+            ..Default::default()
+        };
         let options = source_options(Some(&fedora));
         assert!(options.contains(&SourceFilter::Dnf));
         assert!(!options.contains(&SourceFilter::Apt));
 
-        let mut ubuntu = crate::domain::scanner::ScanAvailability::default();
-        ubuntu.apt = true;
+        let ubuntu = crate::domain::scanner::ScanAvailability {
+            apt: true,
+            ..Default::default()
+        };
         let options = source_options(Some(&ubuntu));
         assert!(options.contains(&SourceFilter::Apt));
         assert!(!options.contains(&SourceFilter::Dnf));
 
         let options = source_options(None);
-        assert!(options.contains(&SourceFilter::Apt));
+        assert!(!options.contains(&SourceFilter::Apt));
         assert!(!options.contains(&SourceFilter::Dnf));
     }
 }

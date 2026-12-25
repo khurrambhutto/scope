@@ -302,14 +302,8 @@ impl DesktopIndex {
                 .or_else(|| self.by_exec.get(&package_id.to_lowercase()))
                 .map(Arc::as_ref),
             crate::domain::package::PackageSource::Apt => self.lookup_apt(package_id, name),
-            crate::domain::package::PackageSource::Dnf => {
-                let lc = package_id.to_lowercase();
-                self.by_id
-                    .get(&lc)
-                    .or_else(|| self.by_exec.get(&lc))
-                    .map(Arc::as_ref)
-                    .or_else(|| self.lookup_apt_fallback(package_id, name, ""))
-            }
+            // RPM launchers must match a verified file owner in lookup_package.
+            crate::domain::package::PackageSource::Dnf => None,
             crate::domain::package::PackageSource::Steam => self
                 .by_steam_app_id
                 .get(package_id)

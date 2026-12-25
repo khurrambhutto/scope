@@ -1,8 +1,8 @@
 pub mod apt_progress;
 pub mod apt_transaction;
-pub mod dnf_transaction;
 mod deb_archive;
 pub mod deb_install;
+pub mod dnf_transaction;
 pub mod probe;
 pub mod uninstall;
 pub mod uninstall_verify;
@@ -313,21 +313,6 @@ pub fn transaction_steps(
         }
     }
     steps
-}
-
-pub async fn transaction_fingerprint(
-    operation: Operation,
-    target: &OperationTarget,
-) -> Option<anyhow::Result<String>> {
-    Some(match target {
-        OperationTarget::Apt { package_id } => apt_transaction::simulate(operation, package_id)
-            .await
-            .map(|transaction| transaction.fingerprint),
-        OperationTarget::Dnf { package_id } => dnf_transaction::simulate(operation, package_id)
-            .await
-            .map(|transaction| transaction.fingerprint),
-        _ => return None,
-    })
 }
 
 pub fn new_plan_id() -> String {
