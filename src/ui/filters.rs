@@ -204,6 +204,7 @@ impl ScopeApp {
             "source-select",
             self.source_filter.label(),
             open == Some(OpenSelect::Source),
+            &self.keyboard.menu,
             act(&entity, |this, cx| {
                 this.open_select = match this.open_select {
                     Some(OpenSelect::Source) => None,
@@ -252,6 +253,7 @@ impl ScopeApp {
             }));
 
         div()
+            .key_context(super::keyboard::FILTERS_CONTEXT)
             .flex_none()
             .flex()
             .items_center()

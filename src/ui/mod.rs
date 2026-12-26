@@ -8,6 +8,7 @@ pub mod filters;
 mod footprint_row;
 mod install_preview;
 mod installer;
+mod keyboard;
 mod operation_controller;
 mod operation_footer;
 mod operation_gate;

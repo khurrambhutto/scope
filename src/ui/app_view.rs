@@ -7,8 +7,8 @@ use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::prelude::*;
 use gpui_kit::{
     actions, div, linear_color_stop, linear_gradient, list, px, transparent_black, AnyElement, App,
-    ClickEvent, Context, Entity, IntoElement, KeyBinding, ListAlignment, ListState, Render,
-    Subscription, WeakEntity, Window,
+    ClickEvent, Context, Entity, IntoElement, KeyBinding, ListAlignment, ListState, MouseButton,
+    Render, Subscription, WeakEntity, Window,
 };
 
 use crate::backend::{self, OpKind, OpMsg, ScanUpdate};
@@ -21,6 +21,7 @@ use super::detail_transition::DetailTransition;
 use super::dialog::Dialog;
 use super::disk::{self, DiskState};
 use super::filters::{OpenSelect, SourceFilter, ViewMode};
+use super::keyboard::{self, KeyboardNav, RowMove};
 use super::operation_controller::OperationController;
 use super::operation_footer::{operation_footer, OperationStatus};
 use super::operation_gate::OperationGate;
@@ -36,11 +37,13 @@ use super::widgets::{dismissible_banner, empty_state, loading_state, BannerKind}
 actions!(scope, [CloseDialog, Rescan]);
 
 pub fn key_bindings() -> Vec<KeyBinding> {
-    vec![
+    let mut bindings = vec![
         KeyBinding::new("escape", CloseDialog, None),
         KeyBinding::new("ctrl-r", Rescan, None),
         KeyBinding::new("cmd-r", Rescan, None),
-    ]
+    ];
+    bindings.extend(keyboard::bindings());
+    bindings
 }
 
 pub(super) fn act(
@@ -82,6 +85,8 @@ pub struct ScopeApp {
     smooth_scroll: SmoothScroll,
     pub(super) packages: PackageListModel,
     pub(super) disk: DiskState,
+    pub(super) keyboard: KeyboardNav,
+    _focus_lost: Subscription,
 }
 
 impl ScopeApp {
@@ -133,6 +138,10 @@ impl ScopeApp {
             list_state,
             packages: PackageListModel::default(),
             disk: DiskState::default(),
+            keyboard: KeyboardNav::new(cx),
+            _focus_lost: cx.on_focus_lost(window, |this, window, cx| {
+                this.restore_lost_focus(window, cx);
+            }),
         };
         app.start_scan(cx);
         app.check_updater(cx);
@@ -221,7 +230,13 @@ impl ScopeApp {
         cx.notify();
     }
 
+    pub(super) fn reveal_row(&self, row: usize) {
+        self.smooth_scroll.stop();
+        self.list_state.scroll_to_reveal_item(row);
+    }
+
     pub(super) fn toggle_select(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.keyboard.row_toggled(key);
         let previous = self.selected_key.clone();
         let next = if previous.as_deref() == Some(key) {
             None
@@ -638,7 +653,12 @@ impl ScopeApp {
         banners
     }
 
-    fn list_element(&self, list_entity: &Entity<ScopeApp>, cx: &App) -> AnyElement {
+    fn list_element(
+        &self,
+        list_entity: &Entity<ScopeApp>,
+        window: &Window,
+        cx: &App,
+    ) -> AnyElement {
         if self.loading && self.packages.is_empty() {
             loading_state(cx).into_any_element()
         } else if self.packages.is_empty() {
@@ -657,6 +677,7 @@ impl ScopeApp {
         } else {
             let state = self.list_state.clone();
             let list_entity = list_entity.clone();
+            let outlined = self.outlined_row(window);
             let list_el = list(state, move |index, _window, cx| {
                 let this = list_entity.read(cx);
                 match this.packages.get(index) {
@@ -668,16 +689,24 @@ impl ScopeApp {
                                 .rounded(px(12.))
                                 .overflow_hidden()
                                 .bg(theme::detail_surface())
+                                .border_1()
+                                .border_color(if outlined == Some(index) {
+                                    theme::border_hover()
+                                } else {
+                                    transparent_black()
+                                })
                         });
                         column = column.child(row_element(
                             &list_entity.downgrade(),
                             pkg,
                             super::row::RowState {
                                 selected: expanded,
+                                action_focusable: selected,
                                 view_mode: this.view_mode,
                                 operation_busy: this.operation.is_applying()
                                     || OperationGate::busy(cx),
                                 index,
+                                outlined: outlined == Some(index),
                                 hover: !this.smooth_scroll.is_scrolling(),
                                 package_details: this.package_details.get(pkg),
                                 measured_size: this.package_details.measured_size(pkg),
@@ -698,6 +727,10 @@ impl ScopeApp {
             div()
                 .relative()
                 .size_full()
+                .key_context(keyboard::LIST_CONTEXT)
+                .track_focus(&self.keyboard.list)
+                // Clicking a row leaves focus where it was, such as in the search field.
+                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
                 .child(self.smooth_scroll.layer())
                 .child(
                     self.detail_transition
@@ -726,6 +759,8 @@ impl ScopeApp {
 impl Render for ScopeApp {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync_entries(cx);
+        self.sync_overlay_focus(window, cx);
+        self.sync_row_focus(window, cx);
         let tiled = matches!(
             window.window_decorations(),
             gpui_kit::Decorations::Client { tiling } if tiling.is_tiled()
@@ -734,7 +769,7 @@ impl Render for ScopeApp {
         let corner_radius = px(if floating { 12. } else { 0. });
         let entity = cx.entity().downgrade();
         let list_entity = cx.entity();
-        let list_element = self.list_element(&list_entity, cx);
+        let list_element = self.list_element(&list_entity, window, cx);
 
         let banner_children = self.banner_stack(&entity);
 
@@ -809,6 +844,29 @@ impl Render for ScopeApp {
                     this.start_scan(cx);
                 }
             }))
+            .on_action(cx.listener(|this, _: &keyboard::FocusNext, window, cx| {
+                this.move_focus(true, window, cx);
+            }))
+            .on_action(
+                cx.listener(|this, _: &keyboard::FocusPrevious, window, cx| {
+                    this.move_focus(false, window, cx);
+                }),
+            )
+            .on_action(cx.listener(|this, _: &keyboard::NextRow, window, cx| {
+                this.move_row(RowMove::Next, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &keyboard::PreviousRow, window, cx| {
+                this.move_row(RowMove::Previous, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &keyboard::FirstRow, window, cx| {
+                this.move_row(RowMove::First, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &keyboard::LastRow, window, cx| {
+                this.move_row(RowMove::Last, window, cx);
+            }))
+            .on_action(cx.listener(|this, _: &keyboard::ToggleRow, window, cx| {
+                this.toggle_active_row(window, cx);
+            }))
             .child(title_bar(
                 self.view_navigation(cx),
                 corner_radius,
@@ -846,7 +904,15 @@ impl Render for ScopeApp {
                 )
             })
             .when_some(dropdown_backdrop, |this, backdrop| this.child(backdrop))
-            .when_some(dialog_el, |this, dialog| this.child(dialog))
+            .when_some(dialog_el, |this, dialog| {
+                this.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .track_focus(&self.keyboard.modal)
+                        .child(dialog),
+                )
+            })
             .when(floating, |this| this.children(resize_zones()))
     }
 }
