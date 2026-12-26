@@ -21,23 +21,23 @@ Scope for Linux brings installed apps, command-line tools, and Steam games into 
 
 ## Install
 
-Download the `.deb`, `.rpm` or AppImage from [Releases](https://github.com/khurrambhutto/scope/releases). For the v0.4.0 `.deb`, run:
+Download the `.deb`, `.rpm` or AppImage from [Releases](https://github.com/khurrambhutto/scope/releases). For the v0.4.1 `.deb`, run:
 
 ```bash
-sudo apt install ./scope_0.4.0_amd64.deb
+sudo apt install ./scope_0.4.1_amd64.deb
 ```
 
-On Fedora, download the x86-64 RPM from a release that includes one. From the download folder, substitute the release version for `VERSION`.
+On Fedora (beta), download the x86-64 RPM. From the download folder, run:
 
 ```bash
-sudo dnf install ./scope-VERSION.x86_64.rpm
+sudo dnf install ./scope-0.4.1.x86_64.rpm
 ```
 
 For the portable AppImage:
 
 ```bash
-chmod +x Scope-0.4.0-x86_64.AppImage
-./Scope-0.4.0-x86_64.AppImage
+chmod +x Scope-0.4.1-x86_64.AppImage
+./Scope-0.4.1-x86_64.AppImage
 ```
 
 Official `.deb` and `.rpm` builds support verified self-updates.
