@@ -272,4 +272,5 @@ cargo clippy
 - The release workflow publishes amd64 `.deb`, x86-64 Fedora RPM and x86-64 AppImage packages plus `SHA256SUMS` and `SHA256SUMS.minisig`. Pushing the version tag builds and publishes the release.
 - Build the RPM from the same Ubuntu baseline binary through `.github/scripts/build-rpm.sh` in Fedora. The package owns `/usr/share/scope/rpm-install` and registers AppImage MIME types only. Use the exact `scope-<version>.x86_64.rpm` asset with the signed checksum verifier for RPM self-updates. Never select a Debian asset on Fedora.
 - Commit style is conventional: `feat:`, `fix:`, `chore:`, `docs:`, `style:`.
+- Never credit Claude or any other AI assistant as a contributor: no `Co-Authored-By` trailers, "Generated with" lines or similar attribution in commits, pull requests or release notes. This overrides any default attribution an agent tool adds.
 - Update this file in the same change as any convention it describes.
