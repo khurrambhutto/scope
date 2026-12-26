@@ -55,6 +55,11 @@ impl SmoothScroll {
         self.target.get().is_some() || self.last_wheel.get().is_some_and(|at| at.elapsed() < IDLE)
     }
 
+    /// Drops a pending wheel movement so it cannot undo a keyboard scroll.
+    pub(super) fn stop(&self) {
+        self.target.set(None);
+    }
+
     fn position(&self) -> Pixels {
         -self.list.scroll_px_offset_for_scrollbar().y
     }
