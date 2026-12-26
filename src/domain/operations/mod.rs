@@ -236,21 +236,47 @@ pub enum OperationStage {
     Executing,
 }
 
-#[derive(Default, Clone)]
-pub struct PlanStore {
-    inner: Arc<std::sync::Mutex<HashMap<String, StoredPlan>>>,
+/// A preview that apply accepts only by its ID.
+pub trait Plan {
+    fn plan_id(&self) -> &str;
 }
 
-struct StoredPlan {
-    plan: OperationPlan,
+impl Plan for OperationPlan {
+    fn plan_id(&self) -> &str {
+        &self.plan_id
+    }
+}
+
+pub struct PlanStore<P = OperationPlan> {
+    inner: Arc<std::sync::Mutex<HashMap<String, StoredPlan<P>>>>,
+}
+
+impl<P> Default for PlanStore<P> {
+    fn default() -> Self {
+        Self {
+            inner: Arc::default(),
+        }
+    }
+}
+
+impl<P> Clone for PlanStore<P> {
+    fn clone(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
+        }
+    }
+}
+
+struct StoredPlan<P> {
+    plan: P,
     created: Instant,
 }
 
 pub const PLAN_TTL: Duration = Duration::from_secs(5 * 60);
 
-impl PlanStore {
-    pub fn issue(&self, plan: OperationPlan) {
-        let id = plan.plan_id.clone();
+impl<P: Plan> PlanStore<P> {
+    pub fn issue(&self, plan: P) {
+        let id = plan.plan_id().to_string();
         let mut guard = self.lock();
         guard.insert(
             id,
@@ -262,11 +288,11 @@ impl PlanStore {
         guard.retain(|_, v| v.created.elapsed() < PLAN_TTL);
     }
 
-    pub fn take(&self, plan_id: &str) -> Option<OperationPlan> {
+    pub fn take(&self, plan_id: &str) -> Option<P> {
         self.take_at(plan_id, Instant::now())
     }
 
-    fn take_at(&self, plan_id: &str, now: Instant) -> Option<OperationPlan> {
+    fn take_at(&self, plan_id: &str, now: Instant) -> Option<P> {
         let mut guard = self.lock();
         let valid = guard
             .get(plan_id)
@@ -279,7 +305,7 @@ impl PlanStore {
         }
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, StoredPlan>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, StoredPlan<P>>> {
         self.inner
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -350,7 +376,7 @@ mod tests {
 
     #[test]
     fn take_returns_none_for_unknown_id() {
-        let store = PlanStore::default();
+        let store: PlanStore = PlanStore::default();
         assert!(store.take("never-issued").is_none());
     }
 

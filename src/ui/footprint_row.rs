@@ -72,7 +72,7 @@ pub(super) fn row(
         .into_any_element()
 }
 
-fn compact_path(location: &str) -> String {
+pub(super) fn compact_path(location: &str) -> String {
     let Some(home) = std::env::var_os("HOME") else {
         return location.into();
     };

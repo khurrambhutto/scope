@@ -11,7 +11,7 @@ Linux desktop app that unifies installed packages and apps across APT, Snap, Fla
 
 - GPUI shell via the `gpui-kit 0.7` facade (Zed's GPUI snapshot, no webview). Rust binary in `src/`, `Cargo.toml` at root.
 - `tokio` for async process execution with per-command timeouts. DTOs are `serde` in Rust.
-- History: the domain was vendored from the old Tauri backend (`src-tauri/`, React in `src/`). Tauri is archived on tag `tauri-final` / branch `archive/tauri`.
+- History: the domain was vendored from the old Tauri backend (`src-tauri/`, React in `src/`). Tauri is archived on tag `tauri-final`, the GTK and Qt versions on tag `gtk-qt-final`.
 
 ## Commands
 
@@ -48,7 +48,8 @@ src/                      GPUI app
                           apt_progress.rs turns APT status lines into progress;
                           uninstall_disclosures/ reads systemd units, Snap data and
                           shell startup lines for read-only preview notices
-    safety/               deny-lists for packages and paths
+    safety/               deny-lists for packages and paths; clean_paths.rs guards
+                          every folder the Clean tab may empty
     system/               command execution, timeouts, pkexec, Trash (trash.rs),
                           failure summaries (failure.rs)
     app_data/             source-neutral reviewed cleanup: identities/rules, fresh
@@ -76,6 +77,10 @@ src/                      GPUI app
                           notes.rs scopes installation notes to update/uninstall
     package.rs            InstalledPackage plus source/scope enums
     export.rs             read-only installed apps export: CSV/JSON/text by extension
+    clean/                Clean tab: rules.json (reviewed cache list), rules.rs
+                          (XDG bases, wildcards), folder.rs (verified permanent
+                          removal), trash.rs, native.rs (uv, journal, APT, Flatpak
+                          commands), processes.rs, report.rs (never cleaned)
     disk_usage/           read-only Disk tab scan: mountinfo filtering, parallel
                           allocated-size walk, directory arena, path categories
   theme.rs                palette and formatting helpers
@@ -102,6 +107,8 @@ src/                      GPUI app
                           render.rs page and header; panel.rs focus card and
                           list; geometry.rs ring layout and hit testing;
                           motion.rs zoom and intro tweens; rings.rs painting
+    clean/                Clean tab: view.rs scan, choices and apply; render.rs
+                          list, header and confirmation
     package_list_model.rs scan replacement and stable-key list behavior
     operation_controller.rs per-window preview identity and apply request
     operation_gate.rs     process-wide apply/self-update exclusivity
@@ -144,6 +151,11 @@ design/                   website design dossier and rules (design/CLAUDE.md)
 
 - The Disk tab is read-only. It measures allocated size (`st_blocks`), counts hard links once, never follows symlinks, and skips virtual, network, FUSE and other-device mounts using `/proc/self/mountinfo` (Btrfs subvolumes of the same device stay in, because their `st_dev` differs). Header totals come from `statvfs`, never from summed folders. Unreadable folders stay explicit; scanning never elevates. Scans run off the UI thread, stream depth-limited snapshots, and stop on cancellation.
 - Sort Disk snapshots outside the arena lock, compute category totals in the worker, and deliver only the latest snapshot. Preserve requested focus and selection paths through partial scans. Virtualize folder rows and use the walker's subtree sizes for ring layout.
+- The Clean tab deletes permanently, and only from `domain/clean/rules.json`, Flatpak and Snap per-app cache folders, Trash, and the fixed commands in `clean/native.rs`. Everything else in `~/.cache` over 100 MiB, Docker, and older Snap revisions appear under Not cleaned with no action except opening the folder.
+- Each clean rule names exact places under HOME or an XDG base (one `*` per component), direct children to keep, the programs that use it, whether it is ticked by default, its cost, and HTTPS primary sources for both the path and its disposability. Never take entries from GPL cleaners such as Mole or BleachBit. Add only entries whose path and disposability are both proven; a folder that merely exists on one machine is not proof. List only processes that own the cache, never interpreters, compilers or the desktop shell, which would block it forever. Tick a rule by default only when everything in it is rebuilt or downloaded again without loss. Trash, logs, APT downloads, unused runtimes and Flatpak/Snap app caches always start unticked. To add a rule, edit `rules.json`; tests reject overlaps, protected paths, missing sources and unreviewed commands.
+- Clean plans use the generic `PlanStore` (same TTL and single use). A scan records each folder's device and inode; apply reopens it through real folders only, requires the same identity, refuses mounts, foreign owners and `safety/clean_paths.rs` matches, moves children into a private `.scope-clean-*` folder inside it, and deletes that without following links. The rule's folder itself stays. Trash deletes only the entries the scan reviewed. Running programs are checked at scan, confirmation and before each item; an unreadable process list blocks items that name programs.
+- Flatpak and Snap app caches keep every top folder that has a `KEEP_IN_APP_CACHES` name within three levels (edit history, credentials, models, environments, offline and site data).
+- Clean sizes count allocated blocks, and hard-linked files only when every link is inside the folder, so shared uv and Bun files are never promised as freed. Tool-pruned caches read `Up to`, and results report measured differences.
 
 ## GPUI notes
 
@@ -212,6 +224,15 @@ Commands that previews display and apply runs:
 | Steam | none — read-only | none — use Open in Steam |
 | JetBrains Toolbox | none — read-only | none — Open Toolbox launches the manager only on click |
 
+Commands the Clean tab runs (other entries are deleted as files):
+
+| Item | Command |
+| --- | --- |
+| uv cache | `uv cache prune` |
+| System logs | `pkexec journalctl --vacuum-time=2weeks` |
+| APT downloads | `pkexec apt-get clean` |
+| Unused Flatpak runtimes | `flatpak uninstall --user --unused -y --noninteractive` |
+
 Snap removal details use compact type/path/size rows grouped by removal effect inside the expanded app row. Removed rows have no tick marks or "Ready to remove" heading. Inline details ease their measured height when opening and closing, including after lazy Snap inspection finishes, and respect reduced-motion settings. Other markers describe effects and are not file-selection controls. Snap details have no size-column header or empty heading row. Confirmation metadata and Snap details share label-column widths, row padding, and spacing, without per-row dividers. Omit the empty recovery-snapshot message and the generic backup and size footnotes; keep inspection warnings and incomplete-size notes. Snap removal details are informational. Load them lazily from the local snapd API, measure only managed data directories with bounded workers, and refresh them at uninstall preview. Show incomplete or unavailable sizes explicitly. Never sum them into guaranteed freed space, treat paths as deletion targets, or enable purge/snapshot deletion. Normal `snap remove` may create a recovery snapshot; existing snapshots remain.
 
 Icon contract: icons load only from `scope-icon://localhost/<path>` URLs produced by `icons::icon_url`, decoded by `backend::icon_path` into on-disk paths GPUI renders directly. When a theme has no app-context icon, resolution falls back to Categories-context artwork and then a `<name>-symbolic` SVG (theme chain, hicolor, Adwaita); rows tint `-symbolic` SVGs with the neutral text colour. Icon resolution belongs to each scan's desktop index: cache theme metadata, positive and negative lookups, and app-private prefixes only for that scan. Deduplicate search roots while preserving precedence. A new scan must observe installed, removed, and changed icons and theme metadata. Desktop discovery respects locale fallback, executable permissions, hidden overrides, and bounded traversal; matching reuses scan-local ownership and executable indexes.
@@ -229,7 +250,7 @@ Always:
 - Background commands use closed stdin so inherited terminal job control cannot stop package operations. Authentication stays with Polkit.
 - Simulate every APT transaction with `LC_ALL=C`, reject indirect protected removals and purges, store its fingerprint in the plan, and require the same simulation immediately before apply. For any simulated removal or purge, verify the passwd login shell’s dpkg owners and reject their removal, including indirect removal. Repeat on re-simulation; upgrades alone need no shell lookup. Normal APT uninstall purges package configuration with autoremove disabled; personal data is handled only by the separately reviewed cleanup plan. Include `Purg` actions in protection checks and transaction fingerprints.
 - Escalate with `pkexec` through `system::run_elevated`. Scope never handles passwords.
-- Delete files through Trash (`gio trash`, manual `~/.local/share/Trash` fallback). Manual Trash records use local time. Require real user-owned, non-world-writable Trash, files and info directories; create them with mode 0700.
+- Delete files through Trash, except the reviewed caches and Trash entries the Clean tab confirms (`gio trash`, manual `~/.local/share/Trash` fallback). Manual Trash records use local time. Require real user-owned, non-world-writable Trash, files and info directories; create them with mode 0700.
 - Install self-updates only after verifying a minisign-signed SHA-256 manifest. Keep downloads in a private temporary directory.
 
 Never:
@@ -247,9 +268,11 @@ Ask first:
 
 Done: unified package view, uninstall (preview + apply, all sources), update (preview + apply for APT/Snap/Flatpak, verified user uv/pipx/Cargo/npm/Bun installs, and Scope/Gear Lever AppImages), AppImage and .deb install from an opened file, self-updater.
 
-The read-only Disk tab is in progress: a scan of HOME and the root filesystem drawn as rings, with Open folder and Open in Apps. It never deletes or moves data. Disk cleanup actions (Trash, Empty Trash, cache clearing) wait until the read-only tab ships and need their own preview-first plan through `system::trash::trash_checked`.
+The read-only Disk tab is in progress: a scan of HOME and the root filesystem drawn as rings, with Open folder and Open in Apps. It never deletes or moves data.
 
-Do not build whole-system clean, purge, leftover removal, or status dashboards. Exceptions are normal per-app APT uninstall using purge, verified per-app cleanup through the shared uninstall preview, verified extracted-app removal, and web app shortcut removal. Snap purge, snapshot deletion, orphan dependency cleanup and arbitrary/system-wide leftover removal remain outside the supported contract. Those wait behind this fence.
+The Clean tab is in progress: preview-first permanent cleaning of the reviewed list described above. Do not extend it to unlisted folders, project build output, Docker, Snap revisions, or pattern-based discovery.
+
+Do not build purge, leftover removal, or status dashboards. Exceptions are normal per-app APT uninstall using purge, verified per-app cleanup through the shared uninstall preview, verified extracted-app removal, and web app shortcut removal. Snap purge, snapshot deletion, orphan dependency cleanup and arbitrary/system-wide leftover removal remain outside the supported contract. Those wait behind this fence.
 
 ## Definition of done
 
@@ -267,4 +290,5 @@ cargo clippy
 - The release workflow uses `.github/release-notes/v<version>.md` when present and falls back to generated notes. Package Debian files with root ownership and an `Installed-Size` from `du -sk` of the payload (excluding `DEBIAN`), and pass the version to linuxdeploy so the AppImage launcher includes `X-AppImage-Version`.
 - The release workflow publishes amd64 `.deb` and x86-64 AppImage packages plus `SHA256SUMS` and `SHA256SUMS.minisig`. Pushing the version tag builds and publishes the release.
 - Commit style is conventional: `feat:`, `fix:`, `chore:`, `docs:`, `style:`.
+- Never credit Claude or any other AI assistant as a contributor: no `Co-Authored-By` trailers, "Generated with" lines or similar attribution in commits, pull requests or release notes. This overrides any default attribution an agent tool adds.
 - Update this file in the same change as any convention it describes.

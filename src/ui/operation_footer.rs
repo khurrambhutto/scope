@@ -4,12 +4,13 @@ use gpui_kit::prelude::*;
 use gpui_kit::{div, px, relative, AnyElement, FontWeight, WeakEntity};
 
 use crate::backend::OpKind;
+use crate::domain::clean::CleanResult;
 use crate::domain::operations::{OperationResult, OperationStage};
 use crate::domain::package::InstalledPackage;
 use crate::theme;
 
 use super::app_view::{act, ScopeApp};
-use super::widgets::{dismiss_button, progress_bar};
+use super::widgets::{dismiss_button, progress_value};
 
 pub(super) enum OperationStatus {
     Running {
@@ -24,7 +25,19 @@ pub(super) enum OperationStatus {
         pkg: InstalledPackage,
         result: OperationResult,
     },
+    Cleaning {
+        label: String,
+        done: usize,
+        total: usize,
+        requires_auth: bool,
+        elapsed: u64,
+    },
+    Cleaned {
+        result: CleanResult,
+    },
 }
+
+const AUTH_HINT: &str = "A password prompt may appear.";
 
 pub(super) fn operation_footer(
     entity: &WeakEntity<ScopeApp>,
@@ -47,11 +60,7 @@ pub(super) fn operation_footer(
                     OpKind::Install => format!("Installing {title}…"),
                 },
             };
-            let hint = if *requires_auth {
-                "A password prompt may appear."
-            } else {
-                ""
-            };
+            let hint = if *requires_auth { AUTH_HINT } else { "" };
             (heading, hint.to_string(), true)
         }
         OperationStatus::Done { kind, pkg, result } => {
@@ -78,6 +87,22 @@ pub(super) fn operation_footer(
                 (heading, result.message.clone(), false)
             }
         }
+        OperationStatus::Cleaning {
+            label,
+            requires_auth,
+            ..
+        } => {
+            let hint = if *requires_auth { AUTH_HINT } else { "" };
+            (format!("Cleaning {label}…"), hint.to_string(), true)
+        }
+        OperationStatus::Cleaned { result } => {
+            let heading = if result.freed > 0 {
+                format!("Freed {}", theme::format_size(result.freed))
+            } else {
+                "No space was freed".to_string()
+            };
+            (heading, String::new(), false)
+        }
     };
     let cancelled = matches!(status, OperationStatus::Done { result, .. } if is_cancelled(result));
     let failed = matches!(status, OperationStatus::Done { result, .. } if !result.success && !is_cancelled(result));
@@ -96,7 +121,15 @@ pub(super) fn operation_footer(
                 format!("Could not move {target} to Trash: {}", outcome.message)
             })
             .collect(),
+        OperationStatus::Cleaned { result } => result.problems.clone(),
         _ => Vec::new(),
+    };
+
+    let fraction = match status {
+        OperationStatus::Cleaning { done, total, .. } if *total > 1 => {
+            Some(*done as f32 / *total as f32)
+        }
+        _ => None,
     };
 
     let mut row = div()
@@ -150,10 +183,12 @@ pub(super) fn operation_footer(
                 div()
                     .flex_1()
                     .min_w(px(0.))
-                    .child(progress_bar("operation-progress")),
+                    .child(progress_value("operation-progress", fraction)),
             )
         });
-    if let OperationStatus::Running { elapsed, .. } = status {
+    if let OperationStatus::Running { elapsed, .. } | OperationStatus::Cleaning { elapsed, .. } =
+        status
+    {
         row = row.child(
             div()
                 .flex_none()
@@ -166,7 +201,10 @@ pub(super) fn operation_footer(
             "operation-dismiss".into(),
             "Dismiss operation result",
             act(entity, |this, cx| {
-                if matches!(this.operation_status, Some(OperationStatus::Done { .. })) {
+                if matches!(
+                    this.operation_status,
+                    Some(OperationStatus::Done { .. } | OperationStatus::Cleaned { .. })
+                ) {
                     this.operation_status = None;
                     cx.notify();
                 }
