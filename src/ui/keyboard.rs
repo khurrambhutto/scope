@@ -2,7 +2,7 @@
 //! keeping focus inside an open dialog or menu. The windows have no kit `Root`, which
 //! would otherwise provide Tab, so the bindings live here.
 
-use gpui_kit::{actions, App, Context, FocusHandle, KeyBinding, Window};
+use gpui_kit::{actions, px, App, Context, FocusHandle, KeyBinding, ListOffset, ListState, Window};
 
 use super::app_view::ScopeApp;
 use super::filters::{OpenSelect, ViewMode};
@@ -57,6 +57,19 @@ fn target_row(current: usize, len: usize, step: RowMove) -> Option<usize> {
         RowMove::First => 0,
         RowMove::Last => last,
     })
+}
+
+pub(super) fn reveal_row(list: &ListState, row: usize) {
+    // Unmeasured rows contribute no height to GPUI's pixel-based reveal.
+    // Anchor distant jumps by index and let layout fill the viewport above the end.
+    if row + 1 == list.item_count() || list.bounds_for_item(row).is_none() {
+        list.scroll_to(ListOffset {
+            item_ix: row,
+            offset_in_item: px(0.),
+        });
+    } else {
+        list.scroll_to_reveal_item(row);
+    }
 }
 
 pub(super) struct KeyboardNav {
@@ -236,6 +249,19 @@ impl ScopeApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn end_reaches_the_last_row_before_list_heights_are_measured() {
+        let list = ListState::new(96, gpui_kit::ListAlignment::Top, px(1000.));
+        let last = target_row(0, list.item_count(), RowMove::Last).unwrap();
+        reveal_row(&list, last);
+        assert_eq!(list.logical_scroll_top().item_ix, 95);
+
+        reveal_row(&list, 0);
+        assert_eq!(list.logical_scroll_top().item_ix, 0);
+        reveal_row(&list, 64);
+        assert_eq!(list.logical_scroll_top().item_ix, 64);
+    }
 
     #[test]
     fn row_moves_stay_inside_the_list() {

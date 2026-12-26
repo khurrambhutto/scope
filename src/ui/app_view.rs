@@ -232,7 +232,7 @@ impl ScopeApp {
 
     pub(super) fn reveal_row(&self, row: usize) {
         self.smooth_scroll.stop();
-        self.list_state.scroll_to_reveal_item(row);
+        keyboard::reveal_row(&self.list_state, row);
     }
 
     pub(super) fn toggle_select(&mut self, key: &str, cx: &mut Context<Self>) {
