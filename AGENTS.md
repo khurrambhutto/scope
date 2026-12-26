@@ -268,7 +268,7 @@ cargo clippy
 - Safety-sensitive backend changes (probe, revalidate, deny-list, PlanStore) ship with targeted Rust tests in the same change.
 - `Cargo.lock` stays committed.
 - Releases use plain `v<version>` tags and `Scope v<version>` titles. Update Cargo metadata, the lockfile, README, and website version references together.
-- The release workflow uses `.github/release-notes/v<version>.md` when present and falls back to generated notes. Package Debian files with root ownership and an `Installed-Size` from `du -sk` of the payload (excluding `DEBIAN`), and pass the version to linuxdeploy so the AppImage launcher includes `X-AppImage-Version`.
+- The release workflow uses `.github/release-notes/v<version>.md` when present and falls back to generated notes. Write them by copying `.github/release-notes/TEMPLATE.md` to `v<version>.md` and commit that before pushing the tag. Package Debian files with root ownership and an `Installed-Size` from `du -sk` of the payload (excluding `DEBIAN`), and pass the version to linuxdeploy so the AppImage launcher includes `X-AppImage-Version`.
 - The release workflow publishes amd64 `.deb`, x86-64 Fedora RPM and x86-64 AppImage packages plus `SHA256SUMS` and `SHA256SUMS.minisig`. Pushing the version tag builds and publishes the release.
 - Build the RPM from the same Ubuntu baseline binary through `.github/scripts/build-rpm.sh` in Fedora. The package owns `/usr/share/scope/rpm-install` and registers AppImage MIME types only. Use the exact `scope-<version>.x86_64.rpm` asset with the signed checksum verifier for RPM self-updates. Never select a Debian asset on Fedora.
 - Commit style is conventional: `feat:`, `fix:`, `chore:`, `docs:`, `style:`.
