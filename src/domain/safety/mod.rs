@@ -103,6 +103,11 @@ fn check_apt(name: &str) -> Protection {
         "ubuntu-standard",
         "ubuntu-minimal",
         "ubuntu-release-upgrader-core",
+        "zorin-desktop-session",
+        "zorin-os-desktop",
+        "zorin-os-minimal",
+        "zorin-os-standard",
+        "zorin-os-upgrader",
         "systemd",
         "systemd-sysv",
         "systemd-timesyncd",
@@ -232,6 +237,23 @@ mod tests {
                 "expected '{name}' to be protected"
             );
         }
+    }
+
+    #[test]
+    fn check_package_blocks_zorin_os_system_packages() {
+        for name in [
+            "zorin-desktop-session",
+            "zorin-os-desktop",
+            "zorin-os-minimal",
+            "zorin-os-standard",
+            "zorin-os-upgrader",
+        ] {
+            assert!(
+                check_package(PackageSource::Apt, name).protected,
+                "expected '{name}' to be protected"
+            );
+        }
+        assert!(!check_package(PackageSource::Apt, "zorin-connect").protected);
     }
 
     #[test]

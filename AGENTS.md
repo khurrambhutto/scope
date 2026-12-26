@@ -241,7 +241,7 @@ Never:
 - Pass frontend-provided strings to `sh -c` or any shell. Typed `Command` argv only.
 - Edit dpkg/apt databases directly. Always go through package-manager commands.
 - Bypass `safety/`. The deny-list runs at preview and again at revalidation.
-- Remove or update a package the deny-list protects (critical APT packages (including Ubuntu desktop metapackages and the Ubuntu session), kernel images, `lib*` heuristics, Snap runtimes, AppImage paths outside `~/AppImages`).
+- Remove or update a package the deny-list protects (critical APT packages (including Ubuntu and Zorin OS desktop metapackages and sessions), kernel images, `lib*` heuristics, Snap runtimes, AppImage paths outside `~/AppImages`).
 
 Ask first:
 
