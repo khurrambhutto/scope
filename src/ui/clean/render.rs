@@ -3,15 +3,13 @@ use gpui_kit::component::{button::Button, checkbox::Checkbox, Disableable as _};
 use gpui_kit::prelude::*;
 use gpui_kit::{div, px, AnyElement, FontWeight, Pixels, WeakEntity};
 
-use super::view::CleanState;
-use crate::domain::clean::{total, CleanItem, CleanPlan, Group, Report, Size};
+use super::view::{Category, CleanState};
+use crate::domain::clean::{total, CleanItem, CleanPlan, Report, Size};
 use crate::theme;
 use crate::ui::app_view::{act, ScopeApp};
 use crate::ui::dialog::modal_shell;
 use crate::ui::footprint_row::compact_path;
 use crate::ui::widgets::{button, dialog_actions, ButtonStyle, DisabledLook as _};
-
-const LABEL_WIDTH: f32 = 240.;
 
 pub(in crate::ui) fn page(
     state: &CleanState,
@@ -33,7 +31,7 @@ pub(in crate::ui) fn page(
 
 fn header(state: &CleanState, entity: &WeakEntity<ScopeApp>, busy: bool) -> impl IntoElement {
     let (selected, partial) = total(state.selected());
-    let (found, incomplete) = total(state.items.iter().filter(|item| item.blocked.is_none()));
+    let (found, incomplete) = total(state.available());
     let nothing = state.selected().next().is_none();
     div()
         .flex_none()
@@ -108,14 +106,29 @@ fn list(state: &CleanState, entity: &WeakEntity<ScopeApp>, busy: bool) -> impl I
         .flex_1()
         .min_h(px(0.))
         .overflow_y_scroll()
-        .px(px(20.))
-        .pb(px(20.))
+        .px(px(30.))
+        .pb(px(24.))
         .flex()
         .flex_col()
-        .children(Group::ALL.into_iter().filter_map(|group| {
-            let items: Vec<&CleanItem> = state.group(group).collect();
-            (!items.is_empty()).then(|| section(state, group, &items, entity, busy))
-        }))
+        .children(
+            state
+                .categories()
+                .into_iter()
+                .map(|category| section(state, category, entity, busy)),
+        )
+        .when(
+            state.items.iter().any(|item| item.blocked.is_some()),
+            |list| {
+                list.child(heading("Unavailable".into(), None, None))
+                    .children(
+                        state
+                            .items
+                            .iter()
+                            .filter(|item| item.blocked.is_some())
+                            .map(|item| item_row(state, item, entity, busy)),
+                    )
+            },
+        )
         .when(!state.reports.is_empty(), |this| {
             this.child(
                 div()
@@ -136,18 +149,20 @@ fn list(state: &CleanState, entity: &WeakEntity<ScopeApp>, busy: bool) -> impl I
 
 fn section(
     state: &CleanState,
-    group: Group,
-    items: &[&CleanItem],
+    Category {
+        group,
+        bytes,
+        partial,
+    }: Category,
     entity: &WeakEntity<ScopeApp>,
     busy: bool,
 ) -> AnyElement {
-    let usable = items.iter().filter(|item| item.blocked.is_none()).count();
-    let selected = items.iter().filter(|item| state.is_selected(item)).count();
-    let (bytes, _) = total(items.iter().copied());
+    let all_selected = state.group(group).all(|item| state.is_selected(item));
     let click = entity.clone();
     let all = Checkbox::new(("clean-group", group as usize))
-        .checked(usable > 0 && selected == usable)
-        .disabled(busy || usable == 0)
+        .accessibility_label(group.label())
+        .checked(all_selected)
+        .disabled(busy)
         .on_click(move |checked, _window, cx| {
             click
                 .update(cx, |app, cx| app.choose_clean_group(group, *checked, cx))
@@ -158,29 +173,35 @@ fn section(
         .flex()
         .flex_col()
         .flex_none()
-        .child(heading(group.label().into(), Some(all), Some(bytes)))
-        .children(items.iter().map(|item| item_row(state, item, entity, busy)))
+        .child(heading(
+            group.label().into(),
+            Some(all),
+            Some(size_text(bytes, partial)),
+        ))
+        .children(
+            state
+                .group(group)
+                .map(|item| item_row(state, item, entity, busy)),
+        )
         .into_any_element()
 }
 
-fn heading(label: String, control: Option<AnyElement>, bytes: Option<u64>) -> impl IntoElement {
+fn heading(label: String, control: Option<AnyElement>, size: Option<String>) -> impl IntoElement {
     div()
         .flex()
+        .flex_none()
         .items_center()
-        .gap(px(10.))
-        .px(px(10.))
-        .pt(px(20.))
-        .pb(px(8.))
+        .gap(px(12.))
+        .mt(px(18.))
+        .py(px(10.))
+        .px(px(14.))
+        .rounded(px(8.))
+        .bg(theme::detail_surface())
         .text_size(px(14.))
         .font_weight(FontWeight::SEMIBOLD)
         .children(control)
         .child(div().flex_1().child(label))
-        .children(bytes.map(|bytes| {
-            div()
-                .text_size(px(13.))
-                .text_color(theme::text_dim())
-                .child(theme::format_size(bytes))
-        }))
+        .children(size)
 }
 
 fn item_row(
@@ -194,6 +215,7 @@ fn item_row(
     let click = entity.clone();
     let id = item.id.clone();
     let checkbox = Checkbox::new(gpui_kit::SharedString::from(format!("clean:{}", item.id)))
+        .accessibility_label(item.label.clone())
         .checked(checked)
         .disabled(busy || blocked)
         .on_click(move |checked, _window, cx| {
@@ -204,9 +226,11 @@ fn item_row(
         .into_any_element();
     let note = item.blocked.clone().or_else(|| item.cost.clone());
     row(
-        Some(checkbox),
+        (!blocked).then_some(checkbox),
         &item.label,
-        item.location().map(|path| path.display().to_string()),
+        item.location()
+            .map(|path| compact_path(&path.display().to_string()))
+            .filter(|path| path != "~" && path != "/"),
         note,
         item_size(item),
         blocked,
@@ -218,7 +242,10 @@ fn report_row(index: usize, report: &Report, entity: &WeakEntity<ScopeApp>) -> A
     let line = row(
         None,
         &report.label,
-        report.path.as_ref().map(|path| path.display().to_string()),
+        report
+            .path
+            .as_ref()
+            .map(|path| compact_path(&path.display().to_string())),
         None,
         theme::format_size(report.bytes),
         false,
@@ -243,22 +270,16 @@ fn row(
     size: String,
     muted: bool,
 ) -> gpui_kit::Div {
-    // Rows without a checkbox keep the same path column.
-    let label_width = if control.is_some() {
-        LABEL_WIDTH
-    } else {
-        LABEL_WIDTH + 26.
-    };
     div()
         .flex()
         .flex_none()
         .items_center()
-        .gap(px(10.))
-        .px(px(10.))
-        .py(px(8.))
-        .rounded(px(10.))
-        .text_size(px(13.))
-        .line_height(px(18.))
+        .gap(px(12.))
+        .px(px(14.))
+        .py(px(10.))
+        .rounded(px(8.))
+        .text_size(px(14.))
+        .line_height(px(19.))
         .text_color(if muted {
             theme::text_faint()
         } else {
@@ -267,34 +288,38 @@ fn row(
         .children(control)
         .child(
             div()
-                .flex_none()
-                .w(px(label_width))
-                .truncate()
-                .font_weight(FontWeight::MEDIUM)
-                .child(label.to_string()),
+                .flex_1()
+                .min_w(px(0.))
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .font_weight(FontWeight::MEDIUM)
+                        .child(label.to_string()),
+                )
+                .children(location.map(|path| {
+                    div()
+                        .text_size(px(12.))
+                        .text_color(theme::text_faint())
+                        .truncate()
+                        .child(path)
+                })),
         )
         .child(
             div()
-                .flex_1()
-                .min_w(px(0.))
-                .text_size(px(12.))
-                .text_color(theme::text_faint())
-                .truncate()
-                .children(location.map(|path| compact_path(&path))),
-        )
-        .children(note.map(|note| {
-            div()
+                .w(gpui_kit::relative(0.40))
                 .flex_none()
-                .text_size(px(12.))
-                .text_color(theme::text_dim())
-                .child(note)
-        }))
+                .text_size(px(13.))
+                .text_color(theme::text_faint())
+                .children(note),
+        )
         .child(
             div()
                 .flex_none()
                 .w(px(theme::DETAIL_SIZE_WIDTH))
                 .text_right()
                 .whitespace_nowrap()
+                .font_weight(FontWeight::MEDIUM)
                 .child(size),
         )
 }

@@ -23,7 +23,6 @@ fn embedded_asset(path: &str) -> Option<&'static [u8]> {
         "bug.svg" => Some(include_bytes!("../assets/bug.svg")),
         "trash.svg" => Some(include_bytes!("../assets/trash.svg")),
         "clean.svg" => Some(include_bytes!("../assets/clean.svg")),
-        "clean-stack.svg" => Some(include_bytes!("../assets/clean-stack.svg")),
         _ => None,
     }
 }
@@ -114,7 +113,6 @@ mod tests {
             "win-close.svg",
             "trash.svg",
             "clean.svg",
-            "clean-stack.svg",
         ] {
             let ci_path = format!("/home/runner/work/scope/scope/assets/{name}");
             let bytes = embedded_asset(&ci_path);

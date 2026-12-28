@@ -9,7 +9,7 @@ use futures::StreamExt;
 use gpui_kit::Context;
 
 use crate::backend::{self, CleanMsg};
-use crate::domain::clean::{CleanItem, CleanPlan, CleanResult, Group, Report, ScanUpdate};
+use crate::domain::clean::{total, CleanItem, CleanPlan, CleanResult, Group, Report, ScanUpdate};
 use crate::domain::operations::PlanStore;
 use crate::domain::package::{InstalledPackage, PackageSource};
 use crate::theme;
@@ -31,6 +31,12 @@ pub(in crate::ui) struct CleanState {
     started: bool,
     generation: u64,
     cancel: Option<Arc<AtomicBool>>,
+}
+
+pub(super) struct Category {
+    pub group: Group,
+    pub bytes: u64,
+    pub partial: bool,
 }
 
 impl CleanState {
@@ -83,12 +89,37 @@ impl CleanState {
         self.items.iter().filter(|item| self.is_selected(item))
     }
 
+    pub(super) fn available(&self) -> impl Iterator<Item = &CleanItem> {
+        self.items.iter().filter(|item| item.blocked.is_none())
+    }
+
     pub(super) fn group(&self, group: Group) -> impl Iterator<Item = &CleanItem> {
-        self.items.iter().filter(move |item| item.group == group)
+        self.available().filter(move |item| item.group == group)
+    }
+
+    pub(super) fn categories(&self) -> Vec<Category> {
+        let mut categories: Vec<_> = Group::ALL
+            .into_iter()
+            .filter_map(|group| {
+                let mut entries = self.group(group).peekable();
+                entries.peek()?;
+                let (bytes, partial) = total(entries);
+                Some(Category {
+                    group,
+                    bytes,
+                    partial,
+                })
+            })
+            .collect();
+        categories.sort_by_key(|category| std::cmp::Reverse(category.bytes));
+        categories
     }
 
     fn select_group(&mut self, group: Group, checked: bool) {
-        let items = self.items.iter().filter(|item| item.group == group);
+        let items = self
+            .items
+            .iter()
+            .filter(|item| item.group == group && item.blocked.is_none());
         self.chosen
             .extend(items.map(|item| (item.id.clone(), checked)));
     }

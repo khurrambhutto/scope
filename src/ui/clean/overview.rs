@@ -1,53 +1,121 @@
+use std::f32::consts::{FRAC_PI_2, TAU};
+
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
     Disableable as _,
 };
 use gpui_kit::prelude::*;
-use gpui_kit::{div, img, px, AnyElement, FontWeight, ImageSource, Resource, WeakEntity};
+use gpui_kit::{canvas, div, point, px, AnyElement, FontWeight, Hsla, PathBuilder, WeakEntity};
 
 use super::render::size_text;
-use super::view::CleanState;
+use super::view::{Category, CleanState};
 use crate::domain::clean::{total, Group};
 use crate::theme;
 use crate::ui::app_view::{act, ScopeApp};
 use crate::ui::widgets::{banner, button, BannerKind, ButtonStyle};
 
-const STACK: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/clean-stack.svg");
+impl Category {
+    fn color(&self) -> Hsla {
+        match self.group {
+            Group::System => theme::accent(),
+            Group::Apps => theme::accent_text(),
+            Group::Browsers => theme::danger(),
+            Group::Developer => theme::border_hover(),
+            Group::Games => theme::primary(),
+        }
+    }
+}
 
 pub(super) fn summary(state: &CleanState, entity: &WeakEntity<ScopeApp>, busy: bool) -> AnyElement {
-    let scanning = state.scanning;
-    let available = state.items.iter().filter(|item| item.blocked.is_none());
-    let count = available.clone().count();
-    let (bytes, partial) = total(available.clone());
-    let categories = Group::ALL
-        .into_iter()
-        .filter(|group| available.clone().any(|item| item.group == *group))
-        .count();
+    let count = state.available().count();
+    let (bytes, partial) = total(state.available());
+    let mut categories = state.categories();
     let review = !state.items.is_empty() || !state.reports.is_empty();
     let title = if state.error.is_some() {
-        "Scan failed".into()
-    } else if scanning && bytes == 0 {
-        "Scanning…".into()
+        "Scan failed"
+    } else if state.scanning {
+        "Scanning…"
     } else if count == 0 {
-        "Nothing to clean".into()
-    } else if bytes == 0 && partial {
-        format!("{} found", items(count))
+        "Nothing to clean"
     } else {
-        format!("{} found", size_text(bytes, partial))
+        "Available to clean"
     };
-
-    let details = if count == 0 {
-        String::new()
+    let mut panel = div().w(px(270.)).flex().flex_col().gap(px(16.)).child(
+        div()
+            .text_size(px(22.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .child(title),
+    );
+    if let Some(message) = &state.error {
+        panel = panel.child(banner(message, BannerKind::Error));
+        categories.clear();
+    } else if count > 0 {
+        panel = panel.child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(12.))
+                .children(categories.iter().map(|category| {
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .text_size(px(14.))
+                        .child(div().size(px(10.)).rounded_full().bg(category.color()))
+                        .child(
+                            div()
+                                .flex_1()
+                                .text_color(theme::text_dim())
+                                .child(category.group.label()),
+                        )
+                        .child(
+                            div()
+                                .font_weight(FontWeight::MEDIUM)
+                                .child(size_text(category.bytes, category.partial)),
+                        )
+                })),
+        );
+    }
+    let rescan = act(entity, |this, cx| this.restart_clean_scan(cx));
+    let actions = div().mt(px(8.)).flex().items_center().gap(px(10.));
+    let actions = if state.scanning {
+        actions.child(
+            Button::new("clean-scanning")
+                .loading(true)
+                .disabled(true)
+                .label("Scanning"),
+        )
+    } else if review && state.error.is_none() {
+        actions
+            .child(
+                button(
+                    "clean-review",
+                    "Review results",
+                    ButtonStyle::Update,
+                    act(entity, |this, cx| {
+                        this.clean.reviewing = true;
+                        cx.notify();
+                    }),
+                )
+                .h(px(38.))
+                .px(px(20.))
+                .font_weight(FontWeight::SEMIBOLD),
+            )
+            .child(
+                Button::new("clean-rescan")
+                    .ghost()
+                    .label("Scan again")
+                    .disabled(busy)
+                    .on_click(rescan),
+            )
     } else {
-        let category = if categories == 1 {
-            "category"
-        } else {
-            "categories"
-        };
-        format!("{} in {categories} {category}", items(count))
+        actions.child(
+            button("clean-retry", "Scan again", ButtonStyle::Update, rescan)
+                .icon(IconName::RefreshCw)
+                .disabled(busy),
+        )
     };
-
     div()
         .id("clean-overview")
         .flex_1()
@@ -57,89 +125,86 @@ pub(super) fn summary(state: &CleanState, entity: &WeakEntity<ScopeApp>, busy: b
             div()
                 .min_h_full()
                 .flex()
-                .flex_col()
+                .flex_wrap()
                 .items_center()
                 .justify_center()
-                .px(px(24.))
-                .py(px(20.))
-                .child(
-                    img(ImageSource::Resource(Resource::Embedded(STACK.into())))
-                        .w(px(360.))
-                        .h(px(224.))
-                        .flex_none(),
-                )
-                .child(
-                    div()
-                        .mt(px(22.))
-                        .text_size(px(36.))
-                        .line_height(px(44.))
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(title),
-                )
-                .when_some(state.error.as_ref(), |el, message| {
-                    el.child(banner(message, BannerKind::Error))
+                .gap(px(48.))
+                .px(px(20.))
+                .py(px(24.))
+                .when(!categories.is_empty(), |el| {
+                    el.child(chart(categories, bytes, partial, count))
                 })
-                .when(state.error.is_none(), |el| {
-                    el.child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(10.))
-                            .mt(px(6.))
-                            .text_size(px(14.))
-                            .text_color(theme::text_faint())
-                            .when(!details.is_empty(), |row| row.child(details))
-                            .when(review && !scanning, |row| {
-                                row.when(count > 0, |row| row.child("·")).child(
-                                    Button::new("clean-rescan")
-                                        .label("Scan again")
-                                        .ghost()
-                                        .disabled(busy)
-                                        .on_click(act(entity, |this, cx| {
-                                            this.restart_clean_scan(cx)
-                                        })),
-                                )
-                            }),
-                    )
-                })
-                .child(
-                    div().mt(px(22.)).child(
-                        if scanning {
-                            Button::new("clean-scanning")
-                                .loading(true)
-                                .disabled(true)
-                                .label("Review results")
-                        } else if review && state.error.is_none() {
-                            button(
-                                "clean-review",
-                                "Review results",
-                                ButtonStyle::Update,
-                                act(entity, |this, cx| {
-                                    this.clean.reviewing = true;
-                                    cx.notify();
-                                }),
-                            )
-                        } else {
-                            button(
-                                "clean-retry",
-                                "Scan again",
-                                ButtonStyle::Update,
-                                act(entity, |this, cx| this.restart_clean_scan(cx)),
-                            )
-                            .icon(IconName::RefreshCw)
-                            .disabled(busy)
-                        }
-                        .w(px(182.))
-                        .h(px(42.))
-                        .rounded(px(21.))
-                        .text_size(px(15.))
-                        .font_weight(FontWeight::SEMIBOLD),
-                    ),
-                ),
+                .child(panel.child(actions)),
         )
         .into_any_element()
 }
 
-fn items(count: usize) -> String {
-    format!("{count} {}", if count == 1 { "item" } else { "items" })
+fn chart(categories: Vec<Category>, bytes: u64, partial: bool, count: usize) -> impl IntoElement {
+    // Unknown sizes and upper bounds have no measured share of the ring.
+    let ring = canvas(
+        |_, _, _| (),
+        move |bounds, (), window, _| {
+            let center = bounds.center();
+            let mut start = -FRAC_PI_2;
+            let mut arc = |sweep: f32, color: Hsla| {
+                let gap = if sweep < TAU {
+                    0.035_f32.min(sweep * 0.15)
+                } else {
+                    0.
+                };
+                let steps = (sweep * 36.).ceil() as usize;
+                let mut path = PathBuilder::stroke(px(17.));
+                for step in 0..=steps {
+                    let angle = start + gap / 2. + (sweep - gap) * step as f32 / steps as f32;
+                    let p = point(
+                        center.x + px(115. * angle.cos()),
+                        center.y + px(115. * angle.sin()),
+                    );
+                    if step == 0 {
+                        path.move_to(p)
+                    } else {
+                        path.line_to(p)
+                    }
+                }
+                if let Ok(path) = path.build() {
+                    window.paint_path(path, color);
+                }
+                start += sweep;
+            };
+            if bytes == 0 {
+                arc(TAU, theme::border());
+            } else {
+                for category in categories.iter().filter(|category| category.bytes > 0) {
+                    arc(
+                        TAU * (category.bytes as f32 / bytes as f32),
+                        category.color(),
+                    );
+                }
+            }
+        },
+    );
+    div()
+        .size(px(252.))
+        .flex_none()
+        .relative()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .child(ring.absolute().size_full())
+        .child(
+            div()
+                .text_size(px(31.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(size_text(bytes, partial)),
+        )
+        .child(
+            div()
+                .text_size(px(14.))
+                .text_color(theme::text_faint())
+                .child(format!(
+                    "{count} {}",
+                    if count == 1 { "item" } else { "items" }
+                )),
+        )
 }
