@@ -826,7 +826,7 @@ impl Render for ScopeApp {
                 }),
             )
             .child(title_bar(
-                self.view_navigation(cx),
+                self.view_navigation(window.viewport_size().width < px(840.), cx),
                 corner_radius,
                 act(&entity, |this, cx| this.open_settings(cx)),
                 !self.operation.is_applying(),

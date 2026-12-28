@@ -76,7 +76,11 @@ pub(super) enum OpenSelect {
 }
 
 impl ScopeApp {
-    pub(super) fn view_navigation(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn view_navigation(
+        &self,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let entity = cx.entity().downgrade();
         div()
             .flex()
@@ -119,10 +123,10 @@ impl ScopeApp {
                     let active = self.view_mode == mode;
                     Button::new(id)
                         .label(label)
-                        .icon(icon)
+                        .when(!compact, |button| button.icon(icon))
                         .rounded(px(18.))
                         .h(px(30.))
-                        .px(px(16.))
+                        .px(px(if compact { 10. } else { 16. }))
                         .text_size(px(13.))
                         .custom(
                             ButtonCustomVariant::new(cx)

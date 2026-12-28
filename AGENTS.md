@@ -108,7 +108,7 @@ src/                      GPUI app
                           list; geometry.rs ring layout and hit testing;
                           motion.rs zoom and intro tweens; rings.rs painting
     clean/                Clean tab: view.rs scan, choices and apply; render.rs
-                          list, header and confirmation
+                          list, header and confirmation; overview.rs scan summary
     package_list_model.rs scan replacement and stable-key list behavior
     operation_controller.rs per-window preview identity and apply request
     operation_gate.rs     process-wide apply/self-update exclusivity

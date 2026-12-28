@@ -22,6 +22,7 @@ pub(in crate::ui) struct CleanState {
     pub(super) items: Vec<CleanItem>,
     pub(super) reports: Vec<Report>,
     pub(super) scanning: bool,
+    pub(super) reviewing: bool,
     pub(super) error: Option<String>,
     pub(in crate::ui) confirm: Option<CleanPlan>,
     /// Choices that differ from an item's own default.
@@ -44,6 +45,7 @@ impl CleanState {
         self.reports.clear();
         self.started = true;
         self.scanning = true;
+        self.reviewing = false;
         self.error = None;
         (self.generation, cancel)
     }

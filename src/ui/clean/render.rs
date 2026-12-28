@@ -9,9 +9,7 @@ use crate::theme;
 use crate::ui::app_view::{act, ScopeApp};
 use crate::ui::dialog::modal_shell;
 use crate::ui::footprint_row::compact_path;
-use crate::ui::widgets::{
-    banner, button, dialog_actions, loading_message, BannerKind, ButtonStyle, DisabledLook as _,
-};
+use crate::ui::widgets::{button, dialog_actions, ButtonStyle, DisabledLook as _};
 
 const LABEL_WIDTH: f32 = 240.;
 
@@ -20,41 +18,22 @@ pub(in crate::ui) fn page(
     entity: &WeakEntity<ScopeApp>,
     busy: bool,
 ) -> AnyElement {
-    let body = if let Some(message) = &state.error {
-        div()
-            .p(px(20.))
-            .child(banner(message, BannerKind::Error))
-            .into_any_element()
-    } else if state.items.is_empty() && state.reports.is_empty() {
-        if state.scanning {
-            loading_message("Looking for files to clean…").into_any_element()
-        } else {
-            div()
-                .flex_1()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(14.))
-                .text_color(theme::text_faint())
-                .child("Nothing to clean.")
-                .into_any_element()
-        }
-    } else {
-        list(state, entity, busy).into_any_element()
-    };
+    if !state.reviewing || state.error.is_some() {
+        return super::overview::summary(state, entity, busy);
+    }
     div()
         .flex_1()
         .min_h(px(0.))
         .flex()
         .flex_col()
         .child(header(state, entity, busy))
-        .child(body)
+        .child(list(state, entity, busy))
         .into_any_element()
 }
 
 fn header(state: &CleanState, entity: &WeakEntity<ScopeApp>, busy: bool) -> impl IntoElement {
     let (selected, partial) = total(state.selected());
-    let (found, _) = total(state.items.iter());
+    let (found, incomplete) = total(state.items.iter().filter(|item| item.blocked.is_none()));
     let nothing = state.selected().next().is_none();
     div()
         .flex_none()
@@ -73,15 +52,27 @@ fn header(state: &CleanState, entity: &WeakEntity<ScopeApp>, busy: bool) -> impl
                 .gap(px(8.))
                 .whitespace_nowrap()
                 .child(
+                    Button::new("clean-back")
+                        .icon(IconName::ChevronLeft)
+                        .accessibility_label("Back to scan summary")
+                        .rounded(px(18.))
+                        .size(px(34.))
+                        .on_click(act(entity, |this, cx| {
+                            this.clean.reviewing = false;
+                            cx.notify();
+                        })),
+                )
+                .child(
                     div()
                         .text_size(px(24.))
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(size_text(selected, partial)),
                 )
-                .child(div().text_color(theme::text_faint()).child(format!(
-                    "of {} selected",
-                    size_text(found, state.scanning && found > 0)
-                ))),
+                .child(
+                    div()
+                        .text_color(theme::text_faint())
+                        .child(format!("of {} selected", size_text(found, incomplete))),
+                ),
         )
         .child(
             div()
@@ -316,7 +307,7 @@ fn item_size(item: &CleanItem) -> String {
     }
 }
 
-fn size_text(bytes: u64, partial: bool) -> String {
+pub(super) fn size_text(bytes: u64, partial: bool) -> String {
     match (bytes, partial) {
         (0, true) => "Unknown".into(),
         (0, false) => "0 B".into(),
