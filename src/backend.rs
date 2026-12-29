@@ -311,7 +311,7 @@ async fn install_preview(pkg: &InstalledPackage) -> anyhow::Result<OperationPlan
         protection_reason: None,
         steps: install_steps(&install),
         created_at_ms: now_ms(),
-        apt_transaction_fingerprint: None,
+        transaction_fingerprint: None,
         snap_details: None,
         cleanup: Default::default(),
         target: OperationTarget::AppImageInstall {
@@ -371,9 +371,9 @@ pub fn spawn_apply(
 
             let _ = tx.unbounded_send(OpMsg::Stage(OperationStage::Verifying));
             if let Some(expected) = plan
-                .apt_transaction_fingerprint
+                .transaction_fingerprint
                 .as_deref()
-                .filter(|_| !matches!(plan.target, OperationTarget::DebInstall { .. }))
+                .filter(|_| matches!(plan.target, OperationTarget::Apt { .. }))
             {
                 let transaction = match crate::domain::operations::apt_transaction::simulate(
                     plan.operation,
@@ -662,7 +662,7 @@ mod tests {
             protection_reason: None,
             steps: Vec::new(),
             created_at_ms: 0,
-            apt_transaction_fingerprint: None,
+            transaction_fingerprint: None,
             snap_details: None,
             cleanup: Default::default(),
         }

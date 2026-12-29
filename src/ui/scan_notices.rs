@@ -39,6 +39,7 @@ impl ScanNotices {
         }
         self.messages = [
             ("APT", availability.apt_error.as_deref()),
+            ("DNF", availability.dnf_error.as_deref()),
             ("Snap", availability.snap_error.as_deref()),
             ("Flatpak", availability.flatpak_error.as_deref()),
             ("AppImage", availability.appimage_error.as_deref()),

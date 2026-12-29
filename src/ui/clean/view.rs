@@ -148,6 +148,15 @@ impl CleanState {
 }
 
 impl ScopeApp {
+    pub(in crate::ui) fn clean_escape(&mut self, cx: &mut Context<Self>) {
+        if self.clean.show_warnings {
+            self.clean.show_warnings = false;
+        } else {
+            self.clean.reviewing = false;
+        }
+        cx.notify();
+    }
+
     pub(in crate::ui) fn ensure_clean_scan(&mut self, cx: &mut Context<Self>) {
         if !self.clean.started {
             self.restart_clean_scan(cx);

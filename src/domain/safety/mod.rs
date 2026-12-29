@@ -3,6 +3,11 @@ pub(crate) mod login_shell;
 
 use crate::domain::package::PackageSource;
 
+mod dnf;
+pub use dnf::{
+    check_update_dependency as check_dnf_update_dependency, is_valid_name as is_valid_dnf_name,
+};
+
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct Protection {
     pub protected: bool,
@@ -44,6 +49,7 @@ pub fn check_package(source: PackageSource, package_id: &str) -> Protection {
             }
         }
         PackageSource::Apt => check_apt(package_id),
+        PackageSource::Dnf => dnf::check(package_id),
         PackageSource::Snap => check_snap(package_id),
         PackageSource::Flatpak => check_flatpak(package_id),
         PackageSource::AppImage => check_appimage(package_id),
@@ -98,6 +104,11 @@ fn check_apt(name: &str) -> Protection {
         "ubuntu-standard",
         "ubuntu-minimal",
         "ubuntu-release-upgrader-core",
+        "zorin-desktop-session",
+        "zorin-os-desktop",
+        "zorin-os-minimal",
+        "zorin-os-standard",
+        "zorin-os-upgrader",
         "systemd",
         "systemd-sysv",
         "systemd-timesyncd",
@@ -227,6 +238,23 @@ mod tests {
                 "expected '{name}' to be protected"
             );
         }
+    }
+
+    #[test]
+    fn check_package_blocks_zorin_os_system_packages() {
+        for name in [
+            "zorin-desktop-session",
+            "zorin-os-desktop",
+            "zorin-os-minimal",
+            "zorin-os-standard",
+            "zorin-os-upgrader",
+        ] {
+            assert!(
+                check_package(PackageSource::Apt, name).protected,
+                "expected '{name}' to be protected"
+            );
+        }
+        assert!(!check_package(PackageSource::Apt, "zorin-connect").protected);
     }
 
     #[test]

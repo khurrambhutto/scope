@@ -169,7 +169,12 @@ fn fuse2_available() -> bool {
 pub fn fuse_note(runtime: &elf::RuntimeInfo) -> Option<String> {
     if runtime.dynamic {
         return (!fuse2_available()).then(|| {
-            "FUSE 2 (libfuse2t64) is not installed. This AppImage needs it to start.".into()
+            let package = if crate::domain::rpm::fedora() {
+                "fuse-libs"
+            } else {
+                "libfuse2t64"
+            };
+            format!("FUSE 2 ({package}) is not installed. This AppImage needs it to start.")
         });
     }
     let fusermount =

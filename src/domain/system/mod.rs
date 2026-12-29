@@ -295,6 +295,10 @@ fn elevated_command(
     let program_abs = abs(program);
     let mut argv: Vec<String> = Vec::new();
     let display_program = match auth {
+        AuthMethod::Pkexec if matches!(program, "dnf5" | "rpm") => {
+            argv.push(program_abs.clone());
+            format!("pkexec {program_abs}")
+        }
         AuthMethod::Pkexec => {
             argv.push("env".into());
             argv.push("DEBIAN_FRONTEND=noninteractive".into());

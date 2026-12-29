@@ -12,8 +12,12 @@ pub fn is_listable(pkg: &InstalledPackage) -> bool {
         return false;
     }
     matches!(pkg.source, PackageSource::AppImage | PackageSource::Desktop)
-        || (pkg.source == PackageSource::Apt && pkg.apt_automatic && pkg.app_kind == AppKind::Gui)
+        || (is_system_package(pkg.source) && pkg.auto_installed && pkg.app_kind == AppKind::Gui)
         || can_uninstall(pkg)
+}
+
+fn is_system_package(source: PackageSource) -> bool {
+    matches!(source, PackageSource::Apt | PackageSource::Dnf)
 }
 
 pub fn is_visible(pkg: &InstalledPackage, show_all: bool) -> bool {
@@ -36,7 +40,7 @@ pub fn can_uninstall(pkg: &InstalledPackage) -> bool {
 }
 
 pub fn uninstall_warning(pkg: &InstalledPackage) -> Option<&'static str> {
-    (pkg.source == PackageSource::Apt && pkg.apt_automatic)
+    (is_system_package(pkg.source) && pkg.auto_installed)
         .then_some("Other apps or desktop features may depend on this app.")
 }
 
@@ -115,7 +119,7 @@ mod tests {
     fn uninstall_caution_is_specific_to_automatic_apt_packages() {
         let mut app = package(PackageSource::Apt, "gnome-calculator", AppKind::Gui);
         assert!(uninstall_warning(&app).is_none());
-        app.apt_automatic = true;
+        app.auto_installed = true;
         assert_eq!(
             uninstall_warning(&app),
             Some("Other apps or desktop features may depend on this app.")
@@ -125,9 +129,29 @@ mod tests {
     }
 
     #[test]
+    fn fedora_apps_follow_the_same_list_rules_as_apt() {
+        let tool = package(PackageSource::Dnf, "htop", AppKind::Cli);
+        assert!(is_listable(&tool) && can_uninstall(&tool));
+        assert!(uninstall_warning(&tool).is_none());
+
+        let mut app = package(PackageSource::Dnf, "gnome-calculator", AppKind::Gui);
+        app.auto_installed = true;
+        assert!(is_listable(&app) && can_uninstall(&app));
+        assert!(uninstall_warning(&app).is_some());
+
+        let mut shell = package(PackageSource::Dnf, "gnome-shell", AppKind::Gui);
+        shell.auto_installed = true;
+        assert!(is_listable(&shell));
+        assert!(!can_uninstall(&shell));
+
+        let library = package(PackageSource::Dnf, "libX11", AppKind::Unknown);
+        assert!(!is_listable(&library));
+    }
+
+    #[test]
     fn automatically_installed_protected_gui_is_visible_but_not_removable() {
         let mut app = package(PackageSource::Apt, "systemd", AppKind::Gui);
-        app.apt_automatic = true;
+        app.auto_installed = true;
         assert!(is_listable(&app));
         assert!(!can_uninstall(&app));
         app.app_kind = AppKind::Unknown;

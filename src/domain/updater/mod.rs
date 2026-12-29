@@ -60,6 +60,19 @@ pub fn classify(
 }
 
 pub fn detect() -> InstallKind {
+    if super::rpm::fedora() {
+        if std::env::var_os("APPIMAGE").is_some() {
+            return InstallKind::AppImage;
+        }
+        return if std::env::current_exe().is_ok_and(|exe| exe == Path::new("/usr/bin/scope"))
+            && Path::new("/usr/share/scope/rpm-install").is_file()
+            && super::rpm::is_available()
+        {
+            InstallKind::Rpm
+        } else {
+            InstallKind::Unknown
+        };
+    }
     let deb_marker = Path::new("/usr/share/doc/scope").is_dir()
         || Path::new("/usr/share/doc/scope-gpui").is_dir();
     classify(
@@ -428,6 +441,22 @@ mod tests {
         assert_eq!(
             select_asset(&release, InstallKind::Deb, "x86_64").map(|asset| asset.name.as_str()),
             Some("scope_0.3.0_amd64.deb")
+        );
+    }
+
+    #[test]
+    fn rpm_updates_never_select_a_deb() {
+        let only_deb = release(&[("scope_0.3.0_amd64.deb", "https://x/deb")]);
+        assert!(select_asset(&only_deb, InstallKind::Rpm, "x86_64").is_none());
+        let both = release(&[
+            ("scope_0.3.0_amd64.deb", "https://x/deb"),
+            ("scope-0.3.0.x86_64.rpm", "https://x/rpm"),
+        ]);
+        assert_eq!(
+            select_asset(&both, InstallKind::Rpm, "x86_64")
+                .unwrap()
+                .browser_download_url,
+            "https://x/rpm"
         );
     }
 

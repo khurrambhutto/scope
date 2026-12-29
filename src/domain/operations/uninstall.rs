@@ -7,8 +7,8 @@ use crate::domain::safety;
 use crate::domain::system::run_elevated;
 
 use super::{
-    apt_transaction, new_plan_id, now_ms, AuthMethod, Operation, OperationPlan, OperationResult,
-    OperationTarget, PlanStep,
+    apt_transaction, dnf_transaction, new_plan_id, now_ms, AuthMethod, Operation, OperationPlan,
+    OperationResult, OperationTarget, PlanStep,
 };
 
 const UNINSTALL_TIMEOUT: Duration = Duration::from_secs(180);
@@ -62,31 +62,41 @@ pub async fn preview(pkg: &InstalledPackage) -> Result<OperationPlan> {
     } else {
         build_steps(&target, protection.protected)
     };
-    let fingerprint = if matches!(target, OperationTarget::Apt { .. }) && !protection.protected {
-        let transaction = apt_transaction::simulate(Operation::Uninstall, target.id()).await?;
-        steps.push(PlanStep {
-            description: format!(
-                "APT removes these packages and their package configuration: {}.",
-                transaction.removals.join(", ")
-            ),
-            command_summary: format!(
-                "apt-get -s {} (verified again before apply)",
-                apt_transaction::uninstall_args(target.id()).join(" ")
-            ),
-        });
-        if !transaction.installs.is_empty() || !transaction.upgrades.is_empty() {
-            steps.push(PlanStep {
-                description: format!(
-                    "Additional APT effects — installs: {}; upgrades: {}.",
-                    transaction.installs.join(", "),
-                    transaction.upgrades.join(", ")
+    let fingerprint = match (&target, protection.protected) {
+        (OperationTarget::Apt { package_id }, false) => {
+            let transaction = apt_transaction::simulate(Operation::Uninstall, package_id).await?;
+            steps.extend(super::transaction_steps(
+                package_id,
+                &transaction.removals,
+                &transaction.installs,
+                &transaction.upgrades,
+                format!(
+                    "apt-get -s {} (verified again before apply)",
+                    apt_transaction::uninstall_args(package_id).join(" ")
                 ),
-                command_summary: String::new(),
-            });
+            ));
+            Some(transaction.fingerprint)
         }
-        Some(transaction.fingerprint)
-    } else {
-        None
+        (OperationTarget::Dnf { package_id }, false) => {
+            let transaction = dnf_transaction::simulate(Operation::Uninstall, package_id).await?;
+            steps.extend(super::transaction_steps(
+                package_id,
+                &transaction.removals,
+                &transaction.installs,
+                &transaction.upgrades,
+                format!(
+                    "dnf5 --assumeno {} (verified again before apply)",
+                    dnf_transaction::uninstall_args(package_id)
+                        .iter()
+                        .filter(|arg| **arg != "-y")
+                        .copied()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                ),
+            ));
+            Some(transaction.fingerprint)
+        }
+        _ => None,
     };
     let snap_details = if matches!(target, OperationTarget::Snap { .. }) && !protection.protected {
         Some(Box::new(
@@ -127,7 +137,7 @@ pub async fn preview(pkg: &InstalledPackage) -> Result<OperationPlan> {
         protection_reason: protection.reason,
         steps,
         created_at_ms: now_ms(),
-        apt_transaction_fingerprint: fingerprint,
+        transaction_fingerprint: fingerprint,
         snap_details,
         cleanup,
     })
@@ -148,6 +158,18 @@ fn build_steps(target: &OperationTarget, protected: bool) -> (AuthMethod, Vec<Pl
                 command_summary: format!(
                     "pkexec env DEBIAN_FRONTEND=noninteractive apt-get {}",
                     apt_transaction::uninstall_args(package_id).join(" ")
+                ),
+            }],
+        ),
+        OperationTarget::Dnf { package_id } => (
+            AuthMethod::Pkexec,
+            vec![PlanStep {
+                description: format!(
+                    "Remove the DNF package '{package_id}'. Other packages it needed stay installed. Personal data is handled separately by the reviewed choices below."
+                ),
+                command_summary: format!(
+                    "pkexec dnf5 {}",
+                    dnf_transaction::uninstall_args(package_id).join(" ")
                 ),
             }],
         ),
@@ -230,6 +252,12 @@ pub fn revalidate(plan: &OperationPlan, probed: &super::probe::ProbedPackage) ->
             plan.display_name
         )
     }
+    if matches!(plan.target, OperationTarget::Dnf { .. })
+        && (plan.transaction_fingerprint.is_none()
+            || probed.version.as_ref() != Some(&plan.current_version))
+    {
+        anyhow::bail!("The RPM installation changed or was not verified. Preview it again.");
+    }
     let protection = safety::check_target(&plan.target);
     if protection.protected {
         anyhow::bail!(
@@ -270,6 +298,7 @@ pub async fn apply(
         && matches!(
             plan.target,
             OperationTarget::Apt { .. }
+                | OperationTarget::Dnf { .. }
                 | OperationTarget::Snap { .. }
                 | OperationTarget::Flatpak { .. }
         )
@@ -355,6 +384,19 @@ async fn apply_native(
             )
             .await
         }
+        OperationTarget::Dnf { package_id } => {
+            if let Err(error) = dnf_transaction::recheck(plan, Operation::Uninstall).await {
+                return OperationResult::failed(error.to_string());
+            }
+            run_elevated(
+                crate::domain::rpm::DNF,
+                &dnf_transaction::uninstall_args(package_id),
+                AuthMethod::Pkexec,
+                UNINSTALL_TIMEOUT,
+                on_line,
+            )
+            .await
+        }
         OperationTarget::Snap { package_id } => {
             run_elevated(
                 "snap",
@@ -418,7 +460,7 @@ mod tests {
             protection_reason: None,
             steps: vec![],
             created_at_ms: 0,
-            apt_transaction_fingerprint: None,
+            transaction_fingerprint: None,
             snap_details: None,
             cleanup: Default::default(),
         }
@@ -446,6 +488,55 @@ mod tests {
         assert!(steps[0]
             .description
             .contains("Personal data is handled separately"));
+    }
+
+    #[test]
+    fn dnf_removal_keeps_dependencies_installed() {
+        let target = OperationTarget::Dnf {
+            package_id: "htop".into(),
+        };
+        let (auth, steps) = build_steps(&target, false);
+        assert_eq!(auth, AuthMethod::Pkexec);
+        assert_eq!(
+            steps[0].command_summary,
+            "pkexec dnf5 -C remove -y --setopt=clean_requirements_on_remove=False -- htop"
+        );
+    }
+
+    #[test]
+    fn revalidate_rejects_a_protected_dnf_package() {
+        let target = OperationTarget::Dnf {
+            package_id: "gnome-shell".into(),
+        };
+        let mut plan = plan(target);
+        plan.transaction_fingerprint = Some("verified".into());
+        assert!(revalidate(&plan, &present()).is_err());
+        plan.target = OperationTarget::Dnf {
+            package_id: "htop".into(),
+        };
+        assert!(revalidate(&plan, &present()).is_ok());
+        plan.current_version = "changed".into();
+        assert!(revalidate(&plan, &present()).is_err());
+    }
+
+    #[test]
+    fn package_changes_are_listed_in_plain_words() {
+        let steps = crate::domain::operations::transaction_steps(
+            "demo",
+            &["demo".into(), "demo-data".into()],
+            &["helper".into()],
+            &[],
+            "check".into(),
+        );
+        let descriptions: Vec<_> = steps.iter().map(|step| step.description.as_str()).collect();
+        assert_eq!(
+            descriptions,
+            [
+                "Removes these packages: demo, demo-data.",
+                "Also removes demo-data.",
+                "Also installs helper."
+            ]
+        );
     }
 
     #[test]

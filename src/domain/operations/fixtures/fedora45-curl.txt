@@ -1,0 +1,14 @@
+Package                 Arch   Version          Repository                            Size
+Upgrading:
+ curl                   x86_64 0:8.21.0-13.fc45 updates                          487.9 KiB
+   replacing curl       x86_64 0:8.21.0-8.fc45  b704409885364945b3d86ac354cb16b4 487.9 KiB
+ libcurl                x86_64 0:8.21.0-13.fc45 updates                            1.1 MiB
+   replacing libcurl    x86_64 0:8.21.0-8.fc45  b704409885364945b3d86ac354cb16b4   1.1 MiB
+ libnghttp3             x86_64 0:1.19.0-1.fc45  updates                          163.4 KiB
+   replacing libnghttp3 x86_64 0:1.18.0-1.fc45  f18332a422324da9b45596b39ceaf28a 163.4 KiB
+ libzstd                x86_64 0:1.6.0-1.fc45   updates                          754.7 KiB
+   replacing libzstd    x86_64 0:1.5.7-6.fc45   f18332a422324da9b45596b39ceaf28a 956.1 KiB
+
+Transaction Summary:
+ Upgrading:          4 packages
+ Replacing:          4 packages

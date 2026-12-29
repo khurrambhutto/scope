@@ -322,6 +322,13 @@ mod tests {
     }
 
     #[test]
+    fn desktop_app_removal_cannot_remove_the_zorin_os_desktop() {
+        let output = "Purg gnome-software-plugin-flatpak [46.0]\nPurg gnome-software [46.0]\nPurg zorin-os-desktop [1.7.10]\n";
+        let error = parse(output, Operation::Uninstall, "gnome-software").unwrap_err();
+        assert!(error.to_string().contains("zorin-os-desktop"));
+    }
+
+    #[test]
     fn install_rejects_indirect_protected_removals() {
         assert!(parse(
             "Inst demo (1.0 local-deb [all])\nRemv systemd [255]\n",

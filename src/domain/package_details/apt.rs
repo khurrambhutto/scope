@@ -62,7 +62,10 @@ fn conffiles(output: &str) -> Result<HashSet<PathBuf>> {
 }
 
 fn group_files(files: &str, configs: &str) -> Result<Discovery> {
-    let configs = conffiles(configs)?;
+    group_paths(files, conffiles(configs)?)
+}
+
+pub(super) fn group_paths(files: &str, configs: HashSet<PathBuf>) -> Result<Discovery> {
     let mut groups: BTreeMap<(String, String), Vec<PathBuf>> = BTreeMap::new();
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut seen = HashSet::new();

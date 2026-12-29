@@ -1,0 +1,10 @@
+Package                  Arch   Version           Repository                            Size
+Upgrading:
+ vim-data                noarch 2:9.2.1514-1.fc45 updates                           10.2 KiB
+   replacing vim-data    noarch 2:9.2.1202-1.fc45 b704409885364945b3d86ac354cb16b4  10.2 KiB
+ vim-minimal             x86_64 2:9.2.1514-1.fc45 updates                            1.8 MiB
+   replacing vim-minimal x86_64 2:9.2.1202-1.fc45 b704409885364945b3d86ac354cb16b4   1.8 MiB
+
+Transaction Summary:
+ Upgrading:          2 packages
+ Replacing:          2 packages

@@ -7,7 +7,7 @@ on:
 
 jobs:
   build:
-    name: Build & Release (.deb and AppImage)
+    name: Build & Release (.deb, RPM and AppImage)
     # Build against an older glibc so the AppImage runs on the catalog's test
     # environment and older Ubuntu releases.
     runs-on: ubuntu-22.04
@@ -113,6 +113,11 @@ jobs:
           test "$(dpkg-deb -f "$DEB" Installed-Size)" -gt 0
           dpkg-deb --fsys-tarfile "$DEB" | tar --numeric-owner -tvf - | awk '$2 != "0/0" { exit 1 }'
 
+      - name: Package Fedora RPM
+        run: |
+          docker run --rm -v "$PWD:/src" -w /src fedora:45 \
+            bash -ec 'dnf5 install -y rpm-build && .github/scripts/build-rpm.sh "$1"' _ "${GITHUB_REF_NAME#v}"
+
       - name: Build AppImage
         run: |
           VERSION="${GITHUB_REF_NAME#v}"
@@ -150,7 +155,7 @@ jobs:
           }
           umask 077
           printf '%s\n' "$SCOPE_UPDATE_SECRET_KEY" > "$RUNNER_TEMP/scope-minisign.key"
-          sha256sum scope_*_amd64.deb Scope-*-x86_64.AppImage > SHA256SUMS
+          sha256sum scope_*_amd64.deb scope-*.x86_64.rpm Scope-*-x86_64.AppImage > SHA256SUMS
           minisign -S -s "$RUNNER_TEMP/scope-minisign.key" -m SHA256SUMS -x SHA256SUMS.minisig
           printf '%s\n' "$SCOPE_UPDATE_PUBLIC_KEY" > "$RUNNER_TEMP/scope-minisign.pub"
           minisign -V -p "$RUNNER_TEMP/scope-minisign.pub" -m SHA256SUMS -x SHA256SUMS.minisig
@@ -176,6 +181,7 @@ jobs:
           fail_on_unmatched_files: true
           files: |
             scope_*_amd64.deb
+            scope-*.x86_64.rpm
             Scope-*-x86_64.AppImage
             SHA256SUMS
             SHA256SUMS.minisig

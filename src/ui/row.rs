@@ -15,9 +15,13 @@ use super::widgets::{button, ButtonStyle, DisabledLook};
 
 pub(super) struct RowState<'a> {
     pub selected: bool,
+    /// False while the details collapse, when the action must not take focus.
+    pub action_focusable: bool,
     pub view_mode: ViewMode,
     pub operation_busy: bool,
     pub index: usize,
+    /// The keyboard is on this row.
+    pub outlined: bool,
     pub hover: bool,
     pub package_details: Option<&'a PackageDetails>,
     pub measured_size: Option<MeasuredSize>,
@@ -30,9 +34,11 @@ pub(super) fn row_element(
 ) -> AnyElement {
     let RowState {
         selected,
+        action_focusable,
         view_mode,
         operation_busy,
         index,
+        outlined,
         hover,
         package_details,
         measured_size,
@@ -57,16 +63,16 @@ pub(super) fn row_element(
 
     let action: Option<AnyElement> = if pkg.source == PackageSource::Steam {
         pkg.steam_library_url()
-            .map(|url| steam_action_button(url, selected))
+            .map(|url| steam_action_button(url, action_focusable))
     } else if pkg.source == PackageSource::JetBrainsToolbox {
-        Some(jetbrains_toolbox_action_button(entity, selected))
+        Some(jetbrains_toolbox_action_button(entity, action_focusable))
     } else if view_mode == ViewMode::Updates && pkg.has_update {
         Some(action_button(
             entity,
             pkg.key.clone(),
             OpKind::Update,
             "Update",
-            selected,
+            action_focusable,
             operation_busy,
         ))
     } else if view_mode == ViewMode::Uninstall {
@@ -76,7 +82,7 @@ pub(super) fn row_element(
                 pkg.key.clone(),
                 OpKind::Uninstall,
                 "Uninstall",
-                selected,
+                action_focusable,
                 operation_busy,
             )
         } else {
@@ -121,7 +127,7 @@ pub(super) fn row_element(
                 .border_0()
         })
         .cursor_pointer()
-        .border_color(if selected {
+        .border_color(if selected || outlined {
             theme::border_hover()
         } else {
             rgba(0x00000000).into()
@@ -262,7 +268,7 @@ fn action_button(
     key: String,
     kind: OpKind,
     label: &'static str,
-    selected: bool,
+    focusable: bool,
     operation_busy: bool,
 ) -> AnyElement {
     let entity = entity.clone();
@@ -285,11 +291,11 @@ fn action_button(
         },
     )
     .disabled_look(operation_busy)
-    .tab_stop(selected && !operation_busy)
+    .tab_stop(focusable && !operation_busy)
     .into_any_element()
 }
 
-fn steam_action_button(url: String, selected: bool) -> AnyElement {
+fn steam_action_button(url: String, focusable: bool) -> AnyElement {
     button(
         "action-open-steam",
         "Open in Steam",
@@ -301,11 +307,11 @@ fn steam_action_button(url: String, selected: bool) -> AnyElement {
     )
     .tooltip("Manage updates in Steam")
     .accessibility_label("Open this item in Steam")
-    .tab_stop(selected)
+    .tab_stop(focusable)
     .into_any_element()
 }
 
-fn jetbrains_toolbox_action_button(entity: &WeakEntity<ScopeApp>, selected: bool) -> AnyElement {
+fn jetbrains_toolbox_action_button(entity: &WeakEntity<ScopeApp>, focusable: bool) -> AnyElement {
     let entity = entity.clone();
     button(
         "action-open-jetbrains-toolbox",
@@ -320,7 +326,7 @@ fn jetbrains_toolbox_action_button(entity: &WeakEntity<ScopeApp>, selected: bool
     )
     .tooltip("Open JetBrains Toolbox")
     .accessibility_label("Open JetBrains Toolbox")
-    .tab_stop(selected)
+    .tab_stop(focusable)
     .into_any_element()
 }
 
@@ -336,6 +342,7 @@ fn unavailable_action_button(pkg: &InstalledPackage) -> AnyElement {
         .px(px(12.))
         .text_size(px(12.))
         .disabled_look(true)
+        .tab_stop(false)
         .into_any_element()
 }
 

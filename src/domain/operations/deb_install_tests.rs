@@ -52,6 +52,10 @@ fn registered_fixture(directory: &Path, plan_id: &str) -> (PathBuf, Arc<Archive>
 
 #[tokio::test]
 async fn revalidation_and_apply_never_copy_the_opened_file_again() {
+    // These integration checks execute the native Debian tools.
+    if !crate::domain::apt::native_system() {
+        return;
+    }
     let directory = tempfile::tempdir().unwrap();
     let plan_id = "deb-test-no-copy";
     let (source, archive) = registered_fixture(directory.path(), plan_id);
@@ -160,6 +164,10 @@ fn fixture(directory: &Path, version: &str) -> PathBuf {
 
 #[tokio::test]
 async fn real_archive_metadata_and_isolated_apt_simulation_never_execute_scripts() {
+    // These integration checks execute the native Debian tools.
+    if !crate::domain::apt::native_system() {
+        return;
+    }
     let directory = tempfile::tempdir().unwrap();
     let source = fixture(directory.path(), "1.0");
     let archive = Archive::copy(&source).unwrap();
@@ -310,7 +318,7 @@ async fn install_target_rejects_update_and_uninstall_routes() {
         protection_reason: None,
         steps: vec![],
         created_at_ms: 0,
-        apt_transaction_fingerprint: None,
+        transaction_fingerprint: None,
         snap_details: None,
         cleanup: Default::default(),
     };
@@ -400,6 +408,10 @@ fn install_command_keeps_conffiles_waits_for_locks_and_reports_status() {
 
 #[tokio::test]
 async fn version_messages_explain_reinstalls_and_downgrades() {
+    // These integration checks execute the native Debian tools.
+    if !crate::domain::apt::native_system() {
+        return;
+    }
     assert!(ensure_newer("demo", "2.0", "1.0").await.is_ok());
     assert_eq!(
         ensure_newer("demo", "1:1.0", "1:1.0")

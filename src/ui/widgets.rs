@@ -6,7 +6,8 @@ use gpui_kit::component::{
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{
-    deferred, div, px, relative, AnyElement, App, ClickEvent, FontWeight, IntoElement, Window,
+    deferred, div, px, relative, AnyElement, App, ClickEvent, FocusHandle, FontWeight, IntoElement,
+    Window,
 };
 
 use crate::theme::{self, border, elev2, text, text_dim, text_faint};
@@ -35,6 +36,7 @@ pub(super) fn select_widget(
     trigger_id: &'static str,
     label: &'static str,
     open: bool,
+    menu_focus: &FocusHandle,
     on_trigger: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     menu: impl Fn() -> Vec<AnyElement> + 'static,
 ) -> impl IntoElement {
@@ -52,11 +54,14 @@ pub(super) fn select_widget(
         .relative()
         .flex_none()
         .child(trigger)
-        .when(open, |this| this.child(deferred(menu_popup(menu()))))
+        .when(open, |this| {
+            this.child(deferred(menu_popup(menu(), menu_focus)))
+        })
 }
 
-pub(super) fn menu_popup(items: Vec<AnyElement>) -> AnyElement {
+pub(super) fn menu_popup(items: Vec<AnyElement>, focus: &FocusHandle) -> AnyElement {
     div()
+        .track_focus(focus)
         .absolute()
         .top(px(38.))
         .right_0()
@@ -97,6 +102,8 @@ pub(super) fn menu_item(
         })
         .when(!selected, |this| this.text_color(text_dim()))
         .hover(|this| this.bg(theme::hover_surface()).text_color(text()))
+        .tab_index(0)
+        .focus_visible(|this| this.bg(theme::hover_surface()).text_color(text()))
         .on_click(on_click)
         .child(label)
         .child(
@@ -148,9 +155,7 @@ pub(super) fn loading_state(cx: &App) -> impl IntoElement {
                 .text_color(text_faint())
                 .text_size(px(14.))
                 .child(Spinner::new().small().color(text_faint()))
-                .child(
-                    "Scanning installed apps across APT, Snap, Flatpak, AppImage, Steam, and JetBrains Toolbox…",
-                ),
+                .child("Scanning installed apps…"),
         )
         .children(
             [(180., 240.), (140., 200.), (210., 260.), (160., 220.)]

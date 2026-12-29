@@ -101,27 +101,15 @@ pub(super) fn body(
 
 fn side_effects(plan: &OperationPlan) -> Vec<String> {
     match &plan.target {
-        OperationTarget::Apt { package_id } => {
-            plan.steps
-                .iter()
-                .filter_map(|step| {
-                    if let Some(list) = step.description.strip_prefix(
-                        "APT removes these packages and their package configuration: ",
-                    ) {
-                        let others: Vec<_> = list
-                            .trim_end_matches('.')
-                            .split(", ")
-                            .filter(|name| *name != package_id && !name.is_empty())
-                            .collect();
-                        (!others.is_empty()).then(|| format!("Also removes {}.", others.join(", ")))
-                    } else {
-                        step.description
-                            .starts_with("Additional APT effects")
-                            .then(|| step.description.clone())
-                    }
-                })
-                .collect()
-        }
+        OperationTarget::Apt { .. } | OperationTarget::Dnf { .. } => plan
+            .steps
+            .iter()
+            .filter(|step| {
+                step.description
+                    .starts_with(crate::domain::operations::SIDE_EFFECT_PREFIX)
+            })
+            .map(|step| step.description.clone())
+            .collect(),
         OperationTarget::Tool { installation, .. } => installation
             .notes_for(crate::domain::operations::Operation::Uninstall)
             .map(String::from)

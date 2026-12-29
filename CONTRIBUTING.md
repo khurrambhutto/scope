@@ -10,7 +10,7 @@ Thanks for helping improve Scope. Please read the [Code of Conduct](CODE_OF_COND
 
 ## Development setup
 
-Scope is a Rust GPUI app for Linux. Install Rust stable and the system dependencies listed in the [README](README.md#install), then run:
+Scope is a Rust GPUI app for Linux. Install Rust stable and the system dependencies listed in the [README](README.md#build-from-source), then run:
 
 ```bash
 cargo run
