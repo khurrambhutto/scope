@@ -20,6 +20,8 @@ use crate::ui::operation_gate::OperationGate;
 #[derive(Default)]
 pub(in crate::ui) struct CleanState {
     pub(super) items: Vec<CleanItem>,
+    pub(super) show_warnings: bool,
+    pub(super) warnings: Vec<String>,
     pub(super) reports: Vec<Report>,
     pub(super) scanning: bool,
     pub(super) reviewing: bool,
@@ -49,6 +51,9 @@ impl CleanState {
         self.cancel = Some(cancel.clone());
         self.items.clear();
         self.reports.clear();
+        self.show_warnings = false;
+        self.warnings.clear();
+        self.chosen.clear();
         self.started = true;
         self.scanning = true;
         self.reviewing = false;
@@ -72,6 +77,7 @@ impl CleanState {
                 self.reports
                     .sort_by_key(|report| std::cmp::Reverse(report.bytes));
             }
+            ScanUpdate::Warning(message) => self.warnings.push(message),
             ScanUpdate::Failed(message) => self.error = Some(message),
         }
     }
@@ -89,7 +95,7 @@ impl CleanState {
         self.items.iter().filter(|item| self.is_selected(item))
     }
 
-    pub(super) fn available(&self) -> impl Iterator<Item = &CleanItem> {
+    pub(super) fn available(&self) -> impl Iterator<Item = &CleanItem> + Clone {
         self.items.iter().filter(|item| item.blocked.is_none())
     }
 
@@ -97,11 +103,13 @@ impl CleanState {
         self.available().filter(move |item| item.group == group)
     }
 
-    pub(super) fn categories(&self) -> Vec<Category> {
+    pub(super) fn categories<'a>(
+        items: impl Iterator<Item = &'a CleanItem> + Clone,
+    ) -> Vec<Category> {
         let mut categories: Vec<_> = Group::ALL
             .into_iter()
             .filter_map(|group| {
-                let mut entries = self.group(group).peekable();
+                let mut entries = items.clone().filter(|item| item.group == group).peekable();
                 entries.peek()?;
                 let (bytes, partial) = total(entries);
                 Some(Category {
@@ -315,4 +323,39 @@ fn app_name(pkg: &InstalledPackage) -> Option<(String, String)> {
         format!("{source}:{}", pkg.package_id),
         theme::display_title(pkg),
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::clean::Size;
+
+    #[test]
+    fn running_tools_change_availability_only() {
+        let mut state = CleanState::default();
+        for (id, size) in [
+            ("cache", Size::Bytes(40)),
+            ("npm", Size::Bytes(70)),
+            ("uv", Size::UpTo(20)),
+        ] {
+            state.items.push(CleanItem::test_cache(id, size));
+        }
+        for blocked in [true, false, true] {
+            for item in &mut state.items[1..] {
+                item.blocked = blocked.then(|| "In use".into());
+            }
+            let detected = CleanState::categories(state.items.iter());
+            assert_eq!(detected.len(), 1);
+            assert_eq!((detected[0].bytes, detected[0].partial), (110, true));
+            state.select_group(Group::Developer, true);
+            let available = CleanState::categories(state.available());
+            let expected = if blocked { (40, false) } else { (110, true) };
+            assert_eq!((available[0].bytes, available[0].partial), expected);
+            assert_eq!(total(state.selected()), expected);
+        }
+        state.items[0].blocked = Some("In use".into());
+        assert!(CleanState::categories(state.available()).is_empty());
+        assert_eq!(state.selected().count(), 0);
+        assert_eq!(CleanState::categories(state.items.iter())[0].bytes, 110);
+    }
 }

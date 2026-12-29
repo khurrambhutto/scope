@@ -6,26 +6,28 @@ use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, Metadata};
 use std::os::fd::AsRawFd as _;
-use std::os::unix::fs::{MetadataExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use anyhow::{bail, Context, Result};
 
 use super::rules::Bases;
+use super::snapshot::Snapshot;
 
 pub(super) const STAGING_PREFIX: &str = ".scope-clean-";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Folder {
     pub path: PathBuf,
-    pub(super) keep: Vec<String>,
+    pub(super) snapshot: Snapshot,
+    bases: Bases,
     pub(super) id: FileId,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct FileId {
-    device: u64,
+    pub(super) device: u64,
     inode: u64,
 }
 
@@ -58,18 +60,21 @@ impl OpenFolder {
         let relative = path
             .strip_prefix(home)
             .context("Only folders inside HOME can be cleaned")?;
-        let mut step = home.to_path_buf();
-        for part in relative.components() {
-            step.push(part);
-            if !step.symlink_metadata()?.is_dir() {
-                bail!("{} is linked or not a folder", step.display());
-            }
-        }
-        let flags = rustix::fs::OFlags::DIRECTORY | rustix::fs::OFlags::NOFOLLOW;
-        let dir = std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(flags.bits() as i32)
-            .open(path)?;
+        anyhow::ensure!(
+            !relative.as_os_str().is_empty()
+                && relative
+                    .components()
+                    .all(|p| matches!(p, std::path::Component::Normal(_))),
+            "Invalid cleanup path"
+        );
+        let flags = rustix::fs::OFlags::DIRECTORY | rustix::fs::OFlags::CLOEXEC;
+        let dir = File::from(rustix::fs::openat2(
+            rustix::fs::CWD,
+            path,
+            flags,
+            rustix::fs::Mode::empty(),
+            rustix::fs::ResolveFlags::NO_SYMLINKS,
+        )?);
         let metadata = dir.metadata()?;
         if metadata.uid() != rustix::process::geteuid().as_raw() {
             bail!("{} belongs to another user", path.display());
@@ -80,6 +85,75 @@ impl OpenFolder {
         })
     }
 
+    pub fn child(&self, path: &Path) -> Result<Self> {
+        let path = if path.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            path
+        };
+        use rustix::fs::{openat2, Mode, OFlags, ResolveFlags};
+        let dir = File::from(openat2(
+            &self.dir,
+            path,
+            OFlags::DIRECTORY | OFlags::CLOEXEC,
+            Mode::empty(),
+            ResolveFlags::BENEATH | ResolveFlags::NO_SYMLINKS | ResolveFlags::NO_XDEV,
+        )?);
+        let metadata = dir.metadata()?;
+        anyhow::ensure!(
+            metadata.uid() == rustix::process::geteuid().as_raw(),
+            "Foreign directory"
+        );
+        Ok(Self {
+            dir,
+            id: FileId::of(&metadata),
+        })
+    }
+
+    pub fn rename(&self, name: &OsStr, to: &Self) -> Result<()> {
+        let rename = || {
+            rustix::fs::renameat_with(
+                &self.dir,
+                name,
+                &to.dir,
+                name,
+                rustix::fs::RenameFlags::NOREPLACE,
+            )
+        };
+        if let Err(error) = rename() {
+            if error != rustix::io::Errno::ACCESS {
+                return Err(error.into());
+            }
+            // Changing a directory's parent also requires write access to it.
+            use std::os::unix::fs::PermissionsExt;
+            let child = self.child(Path::new(name))?;
+            let permissions = child.dir.metadata()?.permissions();
+            child
+                .dir
+                .set_permissions(std::fs::Permissions::from_mode(0o700))?;
+            let result = rename();
+            child.dir.set_permissions(permissions)?;
+            result?;
+        }
+        Ok(())
+    }
+
+    pub fn unlink(&self, name: &OsStr, flags: rustix::fs::AtFlags) -> Result<()> {
+        match rustix::fs::unlinkat(&self.dir, name, flags) {
+            Err(rustix::io::Errno::ACCESS) => {
+                use std::os::unix::fs::PermissionsExt;
+                let permissions = self.dir.metadata()?.permissions();
+                self.dir
+                    .set_permissions(std::fs::Permissions::from_mode(0o700))?;
+                let result = rustix::fs::unlinkat(&self.dir, name, flags);
+                self.dir.set_permissions(permissions)?;
+                result?;
+            }
+            other => other?,
+        }
+        Ok(())
+    }
+
     pub fn join(&self, name: impl AsRef<Path>) -> PathBuf {
         PathBuf::from(format!("/proc/self/fd/{}", self.dir.as_raw_fd())).join(name)
     }
@@ -88,7 +162,8 @@ impl OpenFolder {
     pub fn children(&self, keep: &[String]) -> Result<Vec<OsString>> {
         let owner = rustix::process::geteuid().as_raw();
         let mut names = Vec::new();
-        for entry in std::fs::read_dir(self.join(""))? {
+        for (index, entry) in std::fs::read_dir(self.join(""))?.enumerate() {
+            anyhow::ensure!(index < 500_000, "Too many entries");
             let entry = entry?;
             let name = entry.file_name();
             if keep.iter().any(|kept| name == OsStr::new(kept)) {
@@ -99,9 +174,11 @@ impl OpenFolder {
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(error) => return Err(error.into()),
             };
-            if metadata.dev() == self.id.device && metadata.uid() == owner {
-                names.push(name);
-            }
+            anyhow::ensure!(
+                metadata.dev() == self.id.device && metadata.uid() == owner,
+                "Foreign owner or filesystem"
+            );
+            names.push(name);
         }
         Ok(names)
     }
@@ -126,32 +203,6 @@ impl OpenFolder {
     }
 }
 
-pub(super) fn move_into(
-    from: &OpenFolder,
-    name: &OsStr,
-    to: &OpenFolder,
-    staging: &OsStr,
-) -> std::io::Result<()> {
-    let rename = || {
-        rustix::fs::renameat_with(
-            &from.dir,
-            name,
-            &to.dir,
-            Path::new(staging).join(name),
-            rustix::fs::RenameFlags::NOREPLACE,
-        )
-        .map_err(std::io::Error::from)
-    };
-    match rename() {
-        // Moving a folder updates its parent entry, so it must be writable.
-        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
-            make_writable(&from.join(name));
-            rename()
-        }
-        other => other,
-    }
-}
-
 /// Fails closed when the mount table cannot be read.
 pub(super) fn ensure_no_mounts(path: &Path) -> Result<()> {
     let mounts = crate::domain::disk_usage::mounts::read_mounts();
@@ -167,77 +218,36 @@ pub(super) fn ensure_no_mounts(path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Deletes the contents of the reviewed folder; the folder itself stays.
+/// Reopen and recheck the reviewed folder before any operation.
+impl Folder {
+    pub fn checked(&self, bases: &Bases) -> Result<OpenFolder> {
+        anyhow::ensure!(
+            bases == &self.bases,
+            "Home or XDG paths changed since the scan"
+        );
+        let open = OpenFolder::open(&self.path, bases)?;
+        anyhow::ensure!(
+            open.id == self.id,
+            "{} changed since the scan",
+            self.path.display()
+        );
+        ensure_no_mounts(&self.path)?;
+        self.snapshot.validate(&open)?;
+        Ok(open)
+    }
+}
+
 pub(super) fn clear(folder: &Folder, bases: &Bases) -> Result<()> {
-    let open = OpenFolder::open(&folder.path, bases)?;
-    if open.id != folder.id {
-        bail!("{} changed since the scan", folder.path.display());
-    }
-    ensure_no_mounts(&folder.path)?;
-    let children = open.children(&folder.keep)?;
-    if children.is_empty() {
-        return Ok(());
-    }
-    let staging = open.staging()?;
-    let mut failure = None;
-    for name in children {
-        match move_into(&open, &name, &open, &staging) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => failure = Some(error),
-        }
-    }
-    delete_tree(&open.join(&staging))?;
-    match failure {
-        Some(error) => Err(error).context("Some files could not be removed"),
-        None => Ok(()),
-    }
-}
-
-/// Removes a tree without following links. Some tools keep read-only folders
-/// (Go modules), which are made writable once before a second attempt.
-pub(super) fn delete_tree(path: &Path) -> Result<()> {
-    match std::fs::remove_dir_all(path) {
-        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
-            make_folders_writable(path);
-            std::fs::remove_dir_all(path).context("Some files could not be removed")
-        }
-        other => other.context("Some files could not be removed"),
-    }
-}
-
-fn make_folders_writable(path: &Path) {
-    // Folders are yielded before their contents are read, so each becomes
-    // searchable in time for the walk to descend.
-    for entry in walkdir::WalkDir::new(path)
-        .follow_links(false)
-        .follow_root_links(false)
-        .same_file_system(true)
-        .into_iter()
-        .filter_map(Result::ok)
-        .filter(|entry| entry.file_type().is_dir())
-    {
-        make_writable(entry.path());
-    }
-}
-
-/// Makes one real folder writable for its owner; links and files are ignored.
-fn make_writable(folder: &Path) {
-    use std::os::unix::fs::PermissionsExt as _;
-    let flags = rustix::fs::OFlags::DIRECTORY | rustix::fs::OFlags::NOFOLLOW;
-    if let Ok(dir) = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(flags.bits() as i32)
-        .open(folder)
-    {
-        let _ = dir.set_permissions(std::fs::Permissions::from_mode(0o700));
-    }
+    let open = folder.checked(bases)?;
+    folder.snapshot.remove(&open, &open, &folder.path)
 }
 
 /// Bytes deleting `paths` would free. A hard-linked file counts only when all
 /// of its links are inside, since any other link keeps the data on disk.
 pub(super) fn measure<'a>(paths: impl IntoIterator<Item = &'a Path>, cancel: &AtomicBool) -> u64 {
     let mut bytes = 0;
+    let started = std::time::Instant::now();
+    let mut remaining = 500_000;
     let mut linked: HashMap<(u64, u64), (u64, u64, u64)> = HashMap::new();
     for path in paths {
         for entry in walkdir::WalkDir::new(path)
@@ -247,9 +257,11 @@ pub(super) fn measure<'a>(paths: impl IntoIterator<Item = &'a Path>, cancel: &At
             .into_iter()
             .filter_map(Result::ok)
         {
-            if cancel.load(Ordering::Relaxed) {
-                return bytes;
+            if cancel.load(Ordering::Relaxed) || remaining == 0 || started.elapsed().as_secs() >= 8
+            {
+                return 0;
             }
+            remaining -= 1;
             let Ok(metadata) = entry.path().symlink_metadata() else {
                 continue;
             };
@@ -280,17 +292,25 @@ pub(super) fn review(
     cancel: &AtomicBool,
 ) -> Result<(Folder, u64)> {
     let open = OpenFolder::open(&path, bases)?;
+    let names = open.children(keep)?;
+    selected(path, bases, &open, &names, cancel)
+}
+
+pub(super) fn selected(
+    path: PathBuf,
+    bases: &Bases,
+    open: &OpenFolder,
+    names: &[OsString],
+    cancel: &AtomicBool,
+) -> Result<(Folder, u64)> {
     ensure_no_mounts(&path)?;
-    let children: Vec<PathBuf> = open
-        .children(keep)?
-        .into_iter()
-        .map(|name| open.join(name))
-        .collect();
-    let bytes = measure(children.iter().map(PathBuf::as_path), cancel);
+    let snapshot = Snapshot::read(open, names, cancel)?;
+    let bytes = snapshot.bytes();
     Ok((
         Folder {
             path,
-            keep: keep.to_vec(),
+            bases: bases.clone(),
+            snapshot,
             id: open.id,
         },
         bytes,
@@ -336,6 +356,19 @@ mod tests {
             .collect();
         assert_eq!(left, ["token"]);
         assert_eq!(std::fs::read(outside.join("one.jpg")).unwrap(), b"photo");
+    }
+
+    #[test]
+    fn only_reviewed_names_are_removed_and_nested_changes_stop_removal() {
+        let (_home, bases, cache) = setup();
+        std::fs::create_dir(cache.join("nested")).unwrap();
+        let (folder, _) = reviewed(&cache, &[], &bases);
+        std::fs::write(cache.join("nested/new"), b"retain").unwrap();
+        assert!(clear(&folder, &bases).is_err());
+        let (folder, _) = reviewed(&cache, &[], &bases);
+        std::fs::write(cache.join("new"), b"retain").unwrap();
+        clear(&folder, &bases).unwrap();
+        assert_eq!(std::fs::read(cache.join("new")).unwrap(), b"retain");
     }
 
     #[test]

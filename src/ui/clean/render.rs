@@ -25,6 +25,34 @@ pub(in crate::ui) fn page(
         .flex()
         .flex_col()
         .child(header(state, entity, busy))
+        .when(state.show_warnings && !state.warnings.is_empty(), |page| {
+            page.child(
+                div()
+                    .id("clean-warning-list")
+                    .max_h(px(140.))
+                    .overflow_y_scroll()
+                    .px(px(30.))
+                    .children(state.warnings.iter().enumerate().map(|(index, message)| {
+                        div()
+                            .flex()
+                            .items_center()
+                            .py(px(4.))
+                            .gap(px(8.))
+                            .text_size(px(13.))
+                            .child(div().flex_1().child(message.clone()))
+                            .child(
+                                Button::new(("clean-dismiss-warning", index))
+                                    .label("Dismiss")
+                                    .on_click(act(entity, move |this, cx| {
+                                        if index < this.clean.warnings.len() {
+                                            this.clean.warnings.remove(index);
+                                        }
+                                        cx.notify();
+                                    })),
+                            )
+                    })),
+            )
+        })
         .child(list(state, entity, busy))
         .into_any_element()
 }
@@ -78,6 +106,19 @@ fn header(state: &CleanState, entity: &WeakEntity<ScopeApp>, busy: bool) -> impl
                 .flex()
                 .items_center()
                 .gap(px(10.))
+                .when(!state.warnings.is_empty(), |row| {
+                    row.child(
+                        Button::new("clean-warnings")
+                            .icon(IconName::TriangleAlert)
+                            .accessibility_label("Scan warnings")
+                            .rounded(px(18.))
+                            .size(px(34.))
+                            .on_click(act(entity, |this, cx| {
+                                this.clean.show_warnings = !this.clean.show_warnings;
+                                cx.notify();
+                            })),
+                    )
+                })
                 .child(
                     Button::new("clean-rescan")
                         .icon(IconName::RefreshCw)
@@ -111,22 +152,21 @@ fn list(state: &CleanState, entity: &WeakEntity<ScopeApp>, busy: bool) -> impl I
         .flex()
         .flex_col()
         .children(
-            state
-                .categories()
+            CleanState::categories(state.available())
                 .into_iter()
                 .map(|category| section(state, category, entity, busy)),
         )
         .when(
             state.items.iter().any(|item| item.blocked.is_some()),
             |list| {
-                list.child(heading("Unavailable".into(), None, None))
-                    .children(
-                        state
-                            .items
-                            .iter()
-                            .filter(|item| item.blocked.is_some())
-                            .map(|item| item_row(state, item, entity, busy)),
-                    )
+                let blocked = state.items.iter().filter(|item| item.blocked.is_some());
+                let (bytes, partial) = total(blocked.clone());
+                list.child(heading(
+                    "Unavailable".into(),
+                    None,
+                    Some(size_text(bytes, partial)),
+                ))
+                .children(blocked.map(|item| item_row(state, item, entity, busy)))
             },
         )
         .when(!state.reports.is_empty(), |this| {
@@ -228,8 +268,8 @@ fn item_row(
     row(
         (!blocked).then_some(checkbox),
         &item.label,
-        item.location()
-            .map(|path| compact_path(&path.display().to_string()))
+        item.location_label()
+            .map(|path| compact_path(&path))
             .filter(|path| path != "~" && path != "/"),
         note,
         item_size(item),

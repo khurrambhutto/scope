@@ -109,6 +109,12 @@ pub fn spawn_clean_scan(
     cancel: Arc<AtomicBool>,
     tx: mpsc::UnboundedSender<clean::ScanUpdate>,
 ) {
+    let runtimes = tx.clone();
+    std::thread::spawn(move || {
+        if let Some(update) = block_on(clean::unused_runtimes()) {
+            let _ = runtimes.unbounded_send(update);
+        }
+    });
     let reports = tx.clone();
     std::thread::spawn(move || {
         for report in block_on(clean::tool_reports()) {

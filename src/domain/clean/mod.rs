@@ -2,11 +2,14 @@
 //! and system storage, a plan holds the items the user confirmed, and apply
 //! rechecks each one before deleting it permanently.
 
+mod flatpak;
 mod folder;
 mod native;
 mod processes;
 mod report;
 mod rules;
+mod selection;
+mod snapshot;
 mod trash;
 
 use std::collections::HashMap;
@@ -21,63 +24,13 @@ use folder::Folder;
 use processes::Running;
 use rules::{Bases, Rule};
 
-pub use native::Native;
+use native::Native;
 pub use report::{tools as tool_reports, Report};
 pub use trash::TrashSet;
 
 /// Smaller finds are noise next to the space people clean for.
 const MIN_BYTES: u64 = 1024 * 1024;
 const MAX_WORKERS: usize = 8;
-
-/// Names in a sandboxed app's cache folder that may hold more than a cache:
-/// edit history, credentials, models, environments, offline or site data.
-const KEEP_IN_APP_CACHES: &[&str] = &[
-    "applications",
-    "bazel",
-    "cabal",
-    "CacheStorage",
-    "checkpoints",
-    "Cookies",
-    "corepack",
-    "coursier",
-    "Cypress",
-    "deno",
-    "evolution",
-    "Extensions",
-    "gnome-boxes",
-    "Google",
-    "History",
-    "huggingface",
-    "IndexedDB",
-    "JetBrains",
-    "Local Storage",
-    "LocalHistory",
-    "Login Data",
-    "lutris",
-    "models",
-    "ms-playwright",
-    "pdm",
-    "pipx",
-    "pnpm",
-    "pre-commit",
-    "Preferences",
-    "puppeteer",
-    "pypoetry",
-    "Service Worker",
-    "Session Storage",
-    "Sessions",
-    "spotify",
-    "torch",
-    "tracker3",
-    "unattended",
-    "uv",
-    "virtualenvs",
-    "whisper",
-    "winetricks",
-    "yarn",
-];
-/// How deep those names are looked for; the whole top folder then stays.
-const KEEP_DEPTH: usize = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 pub enum Group {
@@ -138,7 +91,7 @@ impl Size {
 enum Action {
     Folders(Vec<Folder>),
     Trash(TrashSet),
-    Native(Native, Vec<PathBuf>),
+    Native(Native, Vec<Folder>),
 }
 
 /// What must not run while an item is cleaned.
@@ -183,6 +136,30 @@ pub struct CleanItem {
 }
 
 impl CleanItem {
+    #[cfg(test)]
+    pub(crate) fn test_cache(id: &str, size: Size) -> Self {
+        Self {
+            id: id.into(),
+            group: Group::Developer,
+            label: id.into(),
+            size,
+            default_selected: false,
+            cost: None,
+            blocked: None,
+            action: Action::Folders(Vec::new()),
+            users: Users::Programs(Vec::new()),
+        }
+    }
+
+    pub fn location_label(&self) -> Option<String> {
+        if let Action::Folders(folders) = &self.action {
+            if folders.len() > 1 {
+                return Some(format!("{} folders", folders.len()));
+            }
+        }
+        self.location().map(|p| p.display().to_string())
+    }
+
     pub fn requires_auth(&self) -> bool {
         matches!(&self.action, Action::Native(native, _) if native.requires_auth())
     }
@@ -201,9 +178,9 @@ impl CleanItem {
                 Some(common)
             }
             Action::Trash(set) => Some(set.path.clone()),
-            Action::Native(Native::Journal, _) => Some("/var/log/journal".into()),
-            Action::Native(Native::AptDownloads, _) => Some("/var/cache/apt/archives".into()),
-            Action::Native(_, folders) => folders.first().cloned(),
+            Action::Native(Native::Journal(_), _) => Some("/var/log/journal".into()),
+            Action::Native(Native::AptDownloads(_), _) => Some("/var/cache/apt/archives".into()),
+            Action::Native(_, folders) => folders.first().map(|f| f.path.clone()),
         }
     }
 }
@@ -212,6 +189,7 @@ pub enum ScanUpdate {
     Item(Box<CleanItem>),
     Report(Report),
     Failed(String),
+    Warning(String),
 }
 
 enum Candidate {
@@ -239,6 +217,11 @@ pub fn scan(
         Err(error) => return emit(ScanUpdate::Failed(error.to_string())),
     };
     let running = Running::now();
+    if running.is_err() {
+        emit(ScanUpdate::Warning(
+            "Process inspection incomplete. App caches are unavailable.".into(),
+        ));
+    }
     let candidates = candidates(&bases, names);
     let next = AtomicUsize::new(0);
     let workers = std::thread::available_parallelism()
@@ -256,8 +239,10 @@ pub fn scan(
                         Candidate::Unknown(path) => {
                             report::measure_unknown(path.clone(), cancel).map(ScanUpdate::Report)
                         }
-                        other => inspect(other, &bases, &running, cancel)
-                            .map(|item| ScanUpdate::Item(Box::new(item))),
+                        other => inspect(other, &bases, &running, cancel, &|message| {
+                            emit(ScanUpdate::Warning(message))
+                        })
+                        .map(|item| ScanUpdate::Item(Box::new(item))),
                     };
                     // A cancelled measurement is incomplete.
                     if let Some(found) = found.filter(|_| !cancel.load(Ordering::Relaxed)) {
@@ -269,14 +254,44 @@ pub fn scan(
     });
 }
 
+pub async fn unused_runtimes() -> Option<ScanUpdate> {
+    let bases = Bases::current().ok()?;
+    if !bases.data.join("flatpak/runtime").is_dir() || !Path::new("/usr/bin/flatpak").is_file() {
+        return None;
+    }
+    let refs = match flatpak::unused().await {
+        Ok(refs) if !refs.is_empty() => refs,
+        Ok(_) => return None,
+        Err(_) => {
+            return Some(ScanUpdate::Warning(
+                "Unused runtimes could not be verified with libflatpak.".into(),
+            ))
+        }
+    };
+    inspect(
+        &Candidate::Native(Native::FlatpakRuntimes(refs)),
+        &bases,
+        &Ok(Running::default()),
+        &AtomicBool::new(false),
+        &|_| {},
+    )
+    .map(|i| ScanUpdate::Item(Box::new(i)))
+}
+
 fn candidates(bases: &Bases, names: &HashMap<String, String>) -> Vec<Candidate> {
     let mut found: Vec<Candidate> = rules::all().iter().map(Candidate::Rule).collect();
     found.extend(app_caches(bases, names));
+    // Keep the complete model directory visible as report-only, even though
+    // the catalog now reaches into its interrupted downloads.
+    if let Some(cache) = bases.root(rules::Base::Cache) {
+        let hub = cache.join("huggingface");
+        if rules::is_real_folder(&hub) {
+            found.push(Candidate::Unknown(hub));
+        }
+    }
     found.push(Candidate::Trash);
-    found.push(Candidate::Native(Native::Journal));
-    found.push(Candidate::Native(Native::AptDownloads));
-    if native::has_user_flatpak_runtimes(bases) {
-        found.push(Candidate::Native(Native::FlatpakRuntimes));
+    for native in [Native::Journal([0; 32]), Native::AptDownloads([0; 32])] {
+        found.push(Candidate::Native(native));
     }
     found.extend(
         report::unknown_caches(bases)
@@ -286,55 +301,60 @@ fn candidates(bases: &Bases, names: &HashMap<String, String>) -> Vec<Candidate> 
     found
 }
 
-/// Flatpak and Snap give every app its own cache folder at a fixed place.
+/// Only installed apps with reviewed, product-specific cache locations qualify.
+/// A sandbox's cache root itself is never a deletion target.
 fn app_caches(bases: &Bases, names: &HashMap<String, String>) -> Vec<Candidate> {
     let mut found = Vec::new();
-    for (id, folder) in named_folders(&bases.home.join(".var/app")) {
-        let cache = folder.join("cache");
-        if rules::is_real_folder(&cache) {
-            let id = format!("flatpak:{id}");
-            found.push(app_cache(id, vec![cache], names, Users::Flatpak));
-        }
-    }
-    for (name, folder) in named_folders(&bases.home.join("snap")) {
-        let caches: Vec<PathBuf> = named_folders(&folder)
+    for (source, app, root, profile) in [
+        (
+            "flatpak",
+            "org.mozilla.firefox",
+            ".var/app/org.mozilla.firefox/cache",
+            "mozilla/firefox",
+        ),
+        (
+            "flatpak",
+            "app.zen_browser.zen",
+            ".var/app/app.zen_browser.zen/cache",
+            "zen",
+        ),
+        (
+            "snap",
+            "firefox",
+            "snap/firefox/common/.cache",
+            "mozilla/firefox",
+        ),
+        (
+            "snap",
+            "thunderbird",
+            "snap/thunderbird/common/.cache",
+            "thunderbird",
+        ),
+    ] {
+        let id = format!("{source}:{app}");
+        let Some(label) = names.get(&id) else {
+            continue;
+        };
+        let parent = bases.home.join(root).join(profile);
+        let folders: Vec<_> = named_folders(&parent)
             .into_iter()
-            .filter(|(revision, _)| {
-                revision == "common"
-                    || revision
-                        .strip_prefix('x')
-                        .unwrap_or(revision)
-                        .parse::<u32>()
-                        .is_ok()
-            })
-            .map(|(_, folder)| folder.join(".cache"))
-            .filter(|cache| rules::is_real_folder(cache))
+            .map(|(_, dir)| dir.join("cache2"))
+            .filter(|path| rules::is_real_folder(path))
             .collect();
-        if !caches.is_empty() {
-            found.push(app_cache(
-                format!("snap:{name}"),
-                caches,
-                names,
-                Users::Snap,
-            ));
+        if !folders.is_empty() {
+            found.push(Candidate::App {
+                id,
+                label: format!("{label} web cache"),
+                folders,
+                users: if source == "snap" {
+                    Users::Snap(app.into())
+                } else {
+                    Users::Flatpak(app.into())
+                },
+            });
         }
     }
     found
-}
-
-fn app_cache(
-    id: String,
-    folders: Vec<PathBuf>,
-    names: &HashMap<String, String>,
-    users: fn(String) -> Users,
-) -> Candidate {
-    let app = id.split_once(':').map_or("", |(_, app)| app).to_string();
-    Candidate::App {
-        label: names.get(&id).cloned().unwrap_or_else(|| app.clone()),
-        id,
-        folders,
-        users: users(app),
-    }
 }
 
 fn named_folders(parent: &Path) -> Vec<(String, PathBuf)> {
@@ -344,6 +364,7 @@ fn named_folders(parent: &Path) -> Vec<(String, PathBuf)> {
     std::fs::read_dir(parent)
         .into_iter()
         .flatten()
+        .take(2000)
         .filter_map(Result::ok)
         .filter(|entry| rules::is_real_folder(&entry.path()))
         .filter_map(|entry| Some((entry.file_name().into_string().ok()?, entry.path())))
@@ -355,6 +376,7 @@ fn inspect(
     bases: &Bases,
     running: &Result<Running>,
     cancel: &AtomicBool,
+    warn: &dyn Fn(String),
 ) -> Option<CleanItem> {
     let mut item = match candidate {
         Candidate::Rule(rule) => {
@@ -363,18 +385,20 @@ fn inspect(
                 .iter()
                 .flat_map(|place| rules::expand(place, bases))
                 .collect();
-            let (folders, bytes) = review_all(paths, &rule.keep, bases, cancel)?;
+            let (folders, bytes) =
+                review_all(paths, &rule.keep, rule.selection, bases, cancel, warn)?;
             let (action, size) = match &rule.command {
                 None => (Action::Folders(folders), Size::Bytes(bytes)),
                 Some(command) => {
-                    if !native::tool_available(command) {
-                        return None;
-                    }
-                    let paths = folders.into_iter().map(|folder| folder.path).collect();
-                    (
-                        Action::Native(Native::Tool(command.clone()), paths),
-                        Size::UpTo(bytes),
-                    )
+                    let tool = native::tool(command).or_else(|| {
+                        warn(format!(
+                            "{} skipped. A verified {} executable is required.",
+                            rule.label, command[0]
+                        ));
+                        None
+                    })?;
+
+                    (Action::Native(tool, folders), Size::UpTo(bytes))
                 }
             };
             CleanItem {
@@ -395,22 +419,30 @@ fn inspect(
             folders,
             users,
         } => {
-            let keep = kept_in_app_caches(folders);
-            let (folders, bytes) = review_all(folders.clone(), &keep, bases, cancel)?;
+            let (folders, bytes) = review_all(
+                folders.clone(),
+                &[],
+                Some(selection::Selection::Gecko),
+                bases,
+                cancel,
+                warn,
+            )?;
             CleanItem {
                 id: id.clone(),
                 group: Group::Apps,
                 label: label.clone(),
                 size: Size::Bytes(bytes),
                 default_selected: false,
-                cost: Some("The app rebuilds its cache".into()),
+                cost: Some("Web content may need to download again".into()),
                 blocked: None,
                 action: Action::Folders(folders),
                 users: users.clone(),
             }
         }
         Candidate::Trash => {
-            let (set, bytes) = trash::review(bases, cancel).ok()??;
+            let (set, bytes) = trash::review(bases, cancel)
+                .map_err(|e| warn(format!("Trash skipped: {e}")))
+                .ok()??;
             system_item(
                 "trash",
                 "Trash",
@@ -421,33 +453,48 @@ fn inspect(
         }
         Candidate::Native(native) => {
             let (id, label, cost, size) = match native {
-                Native::Journal => (
+                Native::Journal(_) => (
                     "journal",
                     "System logs older than 2 weeks",
                     "Old system logs are lost",
-                    Size::Bytes(native::journal_bytes()),
+                    Size::UpTo(native::journal_bytes()),
                 ),
-                Native::AptDownloads => (
+                Native::AptDownloads(_) => (
                     "apt-downloads",
                     "APT downloads",
-                    "Downloaded again when needed",
-                    Size::Bytes(native::apt_bytes()),
+                    "Clears all downloaded and partial APT archives",
+                    Size::UpTo(native::apt_bytes()),
                 ),
-                Native::FlatpakRuntimes => (
+                Native::FlatpakRuntimes(_) => (
                     "flatpak-runtimes",
                     "Unused Flatpak runtimes",
                     "Downloaded again when needed",
                     Size::Unknown,
                 ),
-                Native::Tool(_) => return None,
+                Native::Tool(..) => return None,
             };
-            system_item(
+            let mut item = system_item(
                 id,
                 label,
                 cost,
                 size,
-                Action::Native(native.clone(), Vec::new()),
-            )
+                Action::Native(
+                    native
+                        .review()
+                        .map_err(|e| warn(format!("{label} skipped: {e}")))
+                        .ok()?,
+                    Vec::new(),
+                ),
+            );
+            if let Native::FlatpakRuntimes(refs) = native {
+                item.cost = Some(
+                    refs.iter()
+                        .map(|(name, _)| &name[8..])
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                );
+            }
+            item
         }
         Candidate::Unknown(_) => return None,
     };
@@ -456,39 +503,6 @@ fn inspect(
     }
     item.blocked = item.users.blocked(running);
     Some(item)
-}
-
-/// The kept names plus every direct child that has one of them inside.
-fn kept_in_app_caches(folders: &[PathBuf]) -> Vec<String> {
-    let mut keep: Vec<String> = KEEP_IN_APP_CACHES.iter().map(|s| s.to_string()).collect();
-    for folder in folders {
-        for entry in walkdir::WalkDir::new(folder)
-            .min_depth(1)
-            .max_depth(KEEP_DEPTH)
-            .follow_links(false)
-            .same_file_system(true)
-            .into_iter()
-            .filter_map(Result::ok)
-        {
-            let name = entry.file_name().to_string_lossy();
-            if !KEEP_IN_APP_CACHES
-                .iter()
-                .any(|kept| name.eq_ignore_ascii_case(kept))
-            {
-                continue;
-            }
-            let top = entry
-                .path()
-                .strip_prefix(folder)
-                .ok()
-                .and_then(|path| path.iter().next())
-                .and_then(|top| top.to_str());
-            if let Some(top) = top.filter(|top| !keep.iter().any(|kept| kept == top)) {
-                keep.push(top.to_string());
-            }
-        }
-    }
-    keep
 }
 
 fn system_item(id: &str, label: &str, cost: &str, size: Size, action: Action) -> CleanItem {
@@ -509,12 +523,21 @@ fn system_item(id: &str, label: &str, cost: &str, size: Size, action: Action) ->
 fn review_all(
     paths: Vec<PathBuf>,
     keep: &[String],
+    selection: Option<selection::Selection>,
     bases: &Bases,
     cancel: &AtomicBool,
+    warn: &dyn Fn(String),
 ) -> Option<(Vec<Folder>, u64)> {
     let (folders, sizes): (Vec<Folder>, Vec<u64>) = paths
         .into_iter()
-        .filter_map(|path| folder::review(path, keep, bases, cancel).ok())
+        .filter_map(|path| {
+            match selection {
+                Some(selection) => selection.review(path.clone(), bases, cancel),
+                None => folder::review(path.clone(), keep, bases, cancel),
+            }
+            .map_err(|error| warn(format!("Skipped {}: {error}", path.display())))
+            .ok()
+        })
         .filter(|(_, bytes)| *bytes > 0)
         .unzip();
     (!folders.is_empty()).then(|| (folders, sizes.iter().sum()))
@@ -542,6 +565,10 @@ impl CleanPlan {
         let mut items = Vec::new();
         let mut skipped = Vec::new();
         for item in chosen {
+            if let Some(reason) = &item.blocked {
+                skipped.push(format!("{}: {reason}", item.label));
+                continue;
+            }
             match item.users.blocked(&running) {
                 Some(reason) => skipped.push(format!("{}: {reason}", item.label)),
                 None => items.push(item),
@@ -610,77 +637,114 @@ async fn apply_in(
     result
 }
 
-/// Cleans one item and measures what it freed, even when it partly failed.
-async fn clean(item: CleanItem, bases: &Bases) -> (u64, Result<()>) {
-    let reviewed = item.size.known();
-    if let Action::Native(native, folders) = &item.action {
-        let measure = |native: Native, folders: Vec<PathBuf>, home: PathBuf| async move {
-            tokio::task::spawn_blocking(move || native_bytes(&native, &folders, &home))
-                .await
-                .unwrap_or(0)
-        };
-        let before = measure(native.clone(), folders.clone(), bases.home.clone()).await;
-        let outcome = native::run(native).await;
-        let after = measure(native.clone(), folders.clone(), bases.home.clone()).await;
-        return (before.saturating_sub(after), outcome);
-    }
-    let bases = bases.clone();
-    tokio::task::spawn_blocking(move || {
-        let idle = AtomicBool::new(false);
-        match &item.action {
-            Action::Folders(folders) => {
-                let mut outcome = Ok(());
-                for folder in folders {
-                    if let Err(error) = folder::clear(folder, &bases) {
-                        outcome = Err(error);
-                    }
-                }
-                if outcome.is_ok() {
-                    return (reviewed, outcome);
-                }
-                let left: u64 = folders
-                    .iter()
-                    .filter_map(|folder| {
-                        folder::review(folder.path.clone(), &folder.keep, &bases, &idle).ok()
-                    })
-                    .map(|(_, bytes)| bytes)
-                    .sum();
-                (reviewed.saturating_sub(left), outcome)
-            }
-            Action::Trash(set) => {
-                let outcome = trash::empty(set, &bases);
-                if outcome.is_ok() {
-                    return (reviewed, outcome);
-                }
-                let left = trash::review(&bases, &idle)
-                    .ok()
-                    .flatten()
-                    .map_or(reviewed, |(_, bytes)| bytes);
-                (reviewed.saturating_sub(left), outcome)
-            }
-            Action::Native(..) => (0, Ok(())),
-        }
-    })
-    .await
-    .unwrap_or_else(|_| (0, Err(anyhow::anyhow!("Cleaning stopped unexpectedly"))))
+/// Cap the observed free-space change by the measured removal. Open files,
+/// shared blocks and concurrent writes can reduce the amount visible to statvfs.
+fn free(path: &Path) -> Option<u64> {
+    let stats = rustix::fs::statvfs(path).ok()?;
+    Some(stats.f_bfree.saturating_mul(stats.f_frsize))
 }
 
-/// Used space before and after a tool ran; only the difference is meaningful.
-fn native_bytes(native: &Native, folders: &[PathBuf], home: &Path) -> u64 {
+async fn clean(item: CleanItem, bases: &Bases) -> (u64, Result<()>) {
+    let location = item.location().unwrap_or_else(|| bases.home.clone());
+    let before = free(&location);
+    let result = clean_inner(item, bases).await;
+    let delta = before
+        .zip(free(&location))
+        .map_or(0, |(a, b)| b.saturating_sub(a));
+    match result {
+        Ok(bytes) => (bytes.min(delta), Ok(())),
+        Err(error) => (0, Err(error)),
+    }
+}
+
+async fn clean_inner(item: CleanItem, bases: &Bases) -> Result<u64> {
+    let bases = bases.clone();
+    let downloads = item.id == "rule:hf-incomplete";
+    let running = item.users;
+    match item.action {
+        Action::Native(native, folders) => {
+            if matches!(native, Native::AptDownloads(_) | Native::Journal(_))
+                && native_bytes(&native, &folders) != item.size.rank()
+            {
+                anyhow::bail!("System storage changed. Scan again.");
+            }
+            let (folders, before) = tokio::task::spawn_blocking({
+                let native = native.clone();
+                move || -> Result<_> {
+                    for folder in &folders {
+                        let root = folder.checked(&bases)?;
+                        let mut current = root.children(&[])?;
+                        current.sort();
+                        anyhow::ensure!(
+                            current == folder.snapshot.names(),
+                            "Tool cache changed. Scan again."
+                        );
+                    }
+                    let bytes = native_bytes(&native, &folders);
+                    Ok((folders, bytes))
+                }
+            })
+            .await??;
+            if let Some(reason) = running.blocked(&Running::now()) {
+                anyhow::bail!("{reason}");
+            }
+            native::run(&native, folders.first().map(|f| f.path.as_path())).await?;
+            if matches!(native, Native::FlatpakRuntimes(_)) {
+                // The caller caps this by the observed filesystem delta.
+                return Ok(u64::MAX);
+            }
+            let after =
+                tokio::task::spawn_blocking(move || native_bytes(&native, &folders)).await?;
+            Ok(before.saturating_sub(after))
+        }
+        action => {
+            tokio::task::spawn_blocking(move || -> Result<u64> {
+                match action {
+                    Action::Folders(folders) => {
+                        let mut bytes = 0;
+                        for folder in &folders {
+                            folder.checked(&bases)?;
+                        }
+                        for folder in folders {
+                            if let Some(reason) = running.blocked(&Running::now()) {
+                                anyhow::bail!("{reason}");
+                            }
+                            let mut locks = Vec::new();
+                            if downloads {
+                                for name in folder.snapshot.names() {
+                                    locks.push(selection::download_lock(
+                                        &folder.path,
+                                        &name.to_string_lossy(),
+                                    )?);
+                                }
+                            }
+                            folder::clear(&folder, &bases)?;
+                            drop(locks);
+                            bytes += folder.snapshot.bytes();
+                        }
+                        Ok(bytes)
+                    }
+                    Action::Trash(set) => {
+                        trash::empty(&set, &bases)?;
+                        Ok(item.size.known())
+                    }
+                    _ => anyhow::bail!("Unexpected cleanup action"),
+                }
+            })
+            .await?
+        }
+    }
+}
+
+fn native_bytes(native: &Native, folders: &[Folder]) -> u64 {
     match native {
-        Native::Journal => native::journal_bytes(),
-        Native::AptDownloads => native::apt_bytes(),
-        Native::Tool(_) => folder::measure(
-            folders.iter().map(PathBuf::as_path),
+        Native::Journal(_) => native::journal_bytes(),
+        Native::AptDownloads(_) => native::apt_bytes(),
+        Native::Tool(..) => folder::measure(
+            folders.iter().map(|f| f.path.as_path()),
             &AtomicBool::new(false),
         ),
-        Native::FlatpakRuntimes => {
-            crate::domain::disk_usage::walker::filesystem_usage(
-                home,
-                &crate::domain::disk_usage::mounts::read_mounts(),
-            )
-            .used
-        }
+        Native::FlatpakRuntimes(_) => 0,
     }
 }
 
@@ -689,8 +753,15 @@ mod tests {
     use super::*;
 
     fn item(id: &str, bases: &Bases, paths: &[PathBuf], programs: &[&str]) -> CleanItem {
-        let (folders, bytes) =
-            review_all(paths.to_vec(), &[], bases, &AtomicBool::new(false)).unwrap();
+        let (folders, bytes) = review_all(
+            paths.to_vec(),
+            &[],
+            None,
+            bases,
+            &AtomicBool::new(false),
+            &|_| {},
+        )
+        .unwrap();
         CleanItem {
             id: id.into(),
             group: Group::Apps,
@@ -742,7 +813,7 @@ mod tests {
         assert!(!first.join("blob").exists());
         assert!(second.join("blob").exists() && third.join("blob").exists());
         assert!(first.is_dir());
-        assert!(result.freed >= 50_000);
+        assert!(result.freed <= 65536);
         assert_eq!(*steps.lock().unwrap(), [0, 1, 2]);
         assert_eq!(result.problems.len(), 2, "{:?}", result.problems);
         assert!(result.problems[0].contains("changed since the scan"));
@@ -766,41 +837,50 @@ mod tests {
     }
 
     #[test]
-    fn sandboxed_app_caches_keep_their_protected_children() {
+    fn sandboxed_app_caches_require_inventory_and_exact_cache_paths() {
         let home = tempfile::tempdir().unwrap();
         let bases = Bases::under(home.path());
-        let app = home.path().join(".var/app/com.example.Music/cache");
-        for name in ["http", "spotify", "ide/JetBrains/idea"] {
-            std::fs::create_dir_all(app.join(name)).unwrap();
-            std::fs::write(app.join(name).join("x"), vec![1; 2 * 1024 * 1024]).unwrap();
+        let root = bases.home.join(".var/app/org.mozilla.firefox/cache");
+        for name in [
+            "Saved work",
+            "a/b/c/IndexedDB",
+            "mozilla/firefox/profile/cache2/doomed/a/b/c/IndexedDB",
+        ] {
+            std::fs::create_dir_all(root.join(name)).unwrap();
+            std::fs::write(root.join(name).join("blob"), vec![1; 2 * 1024 * 1024]).unwrap();
         }
-        std::fs::create_dir_all(home.path().join("snap/tool/12/.cache")).unwrap();
-        std::fs::create_dir_all(home.path().join("snap/tool/notes/.cache")).unwrap();
-        std::os::unix::fs::symlink("12", home.path().join("snap/tool/current")).unwrap();
-        let names = HashMap::from([("flatpak:com.example.Music".to_string(), "Music".to_string())]);
-        let found = app_caches(&bases, &names);
-        assert_eq!(found.len(), 2);
-        let Candidate::App { folders, .. } = &found[1] else {
-            panic!("expected the snap")
-        };
-        assert_eq!(folders, &[home.path().join("snap/tool/12/.cache")]);
+        let cache = root.join("mozilla/firefox/profile/cache2");
+        std::fs::create_dir(cache.join("entries")).unwrap();
+        std::fs::write(
+            cache.join("entries").join("A".repeat(40)),
+            vec![1; 2 * 1024 * 1024],
+        )
+        .unwrap();
+        assert!(app_caches(&bases, &HashMap::new()).is_empty());
+        let names = HashMap::from([(
+            "flatpak:org.mozilla.firefox".to_owned(),
+            "Firefox".to_owned(),
+        )]);
+        let candidates = app_caches(&bases, &names);
         let item = inspect(
-            &found[0],
+            &candidates[0],
             &bases,
             &Ok(Running::default()),
             &AtomicBool::new(false),
+            &|_| {},
         )
         .unwrap();
+        assert!(!item.default_selected);
         assert_eq!(
-            (item.label.as_str(), item.default_selected),
-            ("Music", false)
+            item.location(),
+            Some(root.join("mozilla/firefox/profile/cache2"))
         );
-        let Action::Folders(folders) = &item.action else {
+        let Action::Folders(folders) = item.action else {
             panic!("expected folders")
         };
         folder::clear(&folders[0], &bases).unwrap();
-        assert!(!app.join("http").exists() && app.join("spotify/x").exists());
-        assert!(app.join("ide/JetBrains/idea/x").exists());
+        assert!(cache.join("doomed/a/b/c/IndexedDB/blob").exists());
+        assert!(!cache.join("entries").exists());
     }
 
     #[test]
@@ -830,6 +910,7 @@ mod tests {
                     item.location()
                 ),
                 ScanUpdate::Report(report) => println!("{at:>6}ms report {report:?}"),
+                ScanUpdate::Warning(message) => println!("warning: {message}"),
                 ScanUpdate::Failed(message) => println!("failed: {message}"),
             }
         });

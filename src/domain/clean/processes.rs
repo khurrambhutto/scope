@@ -1,6 +1,7 @@
 //! Which programs run right now, so a cache in use is left alone.
 
 use std::collections::HashSet;
+use std::io::Read as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::Path;
 
@@ -24,7 +25,13 @@ impl Running {
     fn read(proc: &Path, owner: u32) -> Result<Self> {
         let mut running = Self::default();
         let mut seen = false;
-        for entry in std::fs::read_dir(proc)?.filter_map(Result::ok) {
+        let start = std::time::Instant::now();
+        for (index, entry) in std::fs::read_dir(proc)?.enumerate() {
+            anyhow::ensure!(
+                index < 65536 && start.elapsed().as_secs() < 8,
+                "Process inspection exceeded limit"
+            );
+            let entry = entry?;
             if !entry
                 .file_name()
                 .to_string_lossy()
@@ -34,11 +41,19 @@ impl Running {
                 continue;
             }
             // A process that ends mid-read no longer uses anything.
-            if !entry.metadata().is_ok_and(|found| found.uid() == owner) {
-                continue;
+            match entry.metadata() {
+                Ok(found) if found.uid() == owner => {}
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    return Err(error.into())
+                }
+                _ => continue,
             }
             seen = true;
-            running.add(&entry.path());
+            if let Err(error) = running.add(&entry.path()) {
+                if entry.path().try_exists()? {
+                    return Err(error);
+                }
+            }
         }
         if !seen {
             bail!("Running apps could not be checked");
@@ -46,8 +61,18 @@ impl Running {
         Ok(running)
     }
 
-    fn add(&mut self, process: &Path) {
-        if let Ok(comm) = std::fs::read_to_string(process.join("comm")) {
+    fn add(&mut self, process: &Path) -> Result<()> {
+        let read = |name: &str| -> Result<Vec<u8>> {
+            let mut bytes = Vec::new();
+            std::fs::File::open(process.join(name))?
+                .take(1024 * 1024 + 1)
+                .read_to_end(&mut bytes)?;
+            anyhow::ensure!(bytes.len() <= 1024 * 1024, "Process record exceeds limit");
+            Ok(bytes)
+        };
+        {
+            let comm = std::fs::read_to_string(process.join("comm"))?;
+            anyhow::ensure!(!comm.trim().is_empty(), "Missing process name");
             self.names.insert(comm.trim_end().to_string());
         }
         if let Ok(exe) = std::fs::read_link(process.join("exe")) {
@@ -56,7 +81,13 @@ impl Running {
         // Scripts run as their interpreter; the second argument names them,
         // or the third after `python -m`. Some set a title such as
         // `npm install x`, whose first word is the program.
-        if let Ok(arguments) = std::fs::read(process.join("cmdline")) {
+        {
+            let arguments = read("cmdline")?;
+            for arg in arguments.split(|byte| *byte == 0) {
+                if arg.windows(b"/_npx/".len()).any(|part| part == b"/_npx/") {
+                    self.names.insert("npx".into());
+                }
+            }
             let mut arguments = arguments
                 .split(|byte| *byte == 0)
                 .map(String::from_utf8_lossy);
@@ -74,7 +105,8 @@ impl Running {
                 self.add_name(&script);
             }
         }
-        if let Ok(groups) = std::fs::read_to_string(process.join("cgroup")) {
+        {
+            let groups = String::from_utf8(read("cgroup")?)?;
             for unit in groups.split(['/', '\n']) {
                 let unit = unit.replace("\\x2d", "-");
                 if let Some(id) = unit
@@ -90,7 +122,7 @@ impl Running {
                 }
             }
         }
-        if let Ok(environment) = std::fs::read(process.join("environ")) {
+        if let Ok(environment) = read("environ") {
             for value in environment.split(|byte| *byte == 0) {
                 if let Some(id) = value.strip_prefix(b"FLATPAK_ID=") {
                     self.flatpaks
@@ -98,6 +130,7 @@ impl Running {
                 }
             }
         }
+        Ok(())
     }
 
     fn add_name(&mut self, path: &str) {
@@ -135,6 +168,14 @@ mod tests {
         std::fs::write(dir.join("comm"), format!("{comm}\n")).unwrap();
         std::fs::write(dir.join("cmdline"), cmdline).unwrap();
         std::fs::write(dir.join("cgroup"), cgroup).unwrap();
+    }
+
+    #[test]
+    fn incomplete_process_records_fail_closed() {
+        let dir = tempfile::tempdir().unwrap();
+        process(dir.path(), "42", "editor", b"editor", "user");
+        std::fs::remove_file(dir.path().join("42/cmdline")).unwrap();
+        assert!(Running::read(dir.path(), dir.path().metadata().unwrap().uid()).is_err());
     }
 
     #[test]

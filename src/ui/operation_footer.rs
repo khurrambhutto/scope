@@ -97,9 +97,12 @@ pub(super) fn operation_footer(
         }
         OperationStatus::Cleaned { result } => {
             let heading = if result.freed > 0 {
-                format!("Freed {}", theme::format_size(result.freed))
+                format!(
+                    "Estimated space freed: {}",
+                    theme::format_size(result.freed)
+                )
             } else {
-                "No space was freed".to_string()
+                "Cleanup finished · No measured space gain".to_string()
             };
             (heading, String::new(), false)
         }

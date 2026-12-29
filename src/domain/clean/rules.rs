@@ -46,6 +46,8 @@ pub(super) struct Rule {
     /// The tool's own cleanup command, for caches that must not be deleted as files.
     #[serde(default)]
     pub command: Option<Vec<String>>,
+    #[serde(default)]
+    pub selection: Option<super::selection::Selection>,
     #[cfg_attr(not(test), allow(dead_code))]
     pub evidence: Vec<String>,
 }
@@ -209,7 +211,20 @@ mod tests {
                     rule.id
                 );
             }
+            if rule.selection.is_some() || rule.command.is_some() {
+                assert!(!rule.default && rule.keep.is_empty());
+                assert!(rule.selection.is_none() || rule.command.is_none());
+            }
             for place in &rule.places {
+                use super::super::selection::Selection;
+                match place.path.as_str() {
+                    ".npm/_npx" => assert!(matches!(rule.selection, Some(Selection::Npx))),
+                    p if p.starts_with("huggingface/") => {
+                        assert!(matches!(rule.selection, Some(Selection::Incomplete)))
+                    }
+                    "pnpm/store" | "uv" => assert!(rule.command.is_some()),
+                    _ => {}
+                }
                 for part in place.path.split('/') {
                     assert!(
                         !part.is_empty()
@@ -236,7 +251,20 @@ mod tests {
         let bases = Bases::under(Path::new("/home/tester"));
         let mut seen: Vec<(PathBuf, &str)> = Vec::new();
         for rule in all() {
+            if rule.selection.is_some() || rule.command.is_some() {
+                assert!(!rule.default && rule.keep.is_empty());
+                assert!(rule.selection.is_none() || rule.command.is_none());
+            }
             for place in &rule.places {
+                use super::super::selection::Selection;
+                match place.path.as_str() {
+                    ".npm/_npx" => assert!(matches!(rule.selection, Some(Selection::Npx))),
+                    p if p.starts_with("huggingface/") => {
+                        assert!(matches!(rule.selection, Some(Selection::Incomplete)))
+                    }
+                    "pnpm/store" | "uv" => assert!(rule.command.is_some()),
+                    _ => {}
+                }
                 let path = sample(place, &bases);
                 for (other, id) in &seen {
                     assert!(

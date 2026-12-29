@@ -28,18 +28,22 @@ impl Category {
 }
 
 pub(super) fn summary(state: &CleanState, entity: &WeakEntity<ScopeApp>, busy: bool) -> AnyElement {
-    let count = state.available().count();
-    let (bytes, partial) = total(state.available());
-    let mut categories = state.categories();
-    let review = !state.items.is_empty() || !state.reports.is_empty();
+    let count = state.items.len();
+    let (bytes, partial) = total(state.items.iter());
+    let mut categories = CleanState::categories(state.items.iter());
+    let review = !state.items.is_empty() || !state.reports.is_empty() || !state.warnings.is_empty();
     let title = if state.error.is_some() {
         "Scan failed"
     } else if state.scanning {
         "Scanning…"
     } else if count == 0 {
-        "Nothing to clean"
+        if state.warnings.is_empty() {
+            "Nothing to clean"
+        } else {
+            "Scan incomplete"
+        }
     } else {
-        "Available to clean"
+        "Detected"
     };
     let mut panel = div().w(px(270.)).flex().flex_col().gap(px(16.)).child(
         div()
@@ -75,6 +79,26 @@ pub(super) fn summary(state: &CleanState, entity: &WeakEntity<ScopeApp>, busy: b
                                 .child(size_text(category.bytes, category.partial)),
                         )
                 })),
+        );
+    }
+    if !state.scanning && state.error.is_none() && count > 0 {
+        let (available, incomplete) = total(state.available());
+        let amount = if state.available().next().is_none() {
+            "None".to_string()
+        } else {
+            size_text(available, incomplete)
+        };
+        panel = panel.child(
+            div()
+                .border_t_1()
+                .border_color(theme::border())
+                .pt(px(12.))
+                .flex()
+                .justify_between()
+                .text_size(px(14.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child("Available to clean")
+                .child(amount),
         );
     }
     let rescan = act(entity, |this, cx| this.restart_clean_scan(cx));

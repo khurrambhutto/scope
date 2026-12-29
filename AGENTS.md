@@ -79,7 +79,8 @@ src/                      GPUI app
     export.rs             read-only installed apps export: CSV/JSON/text by extension
     clean/                Clean tab: rules.json (reviewed cache list), rules.rs
                           (XDG bases, wildcards), folder.rs (verified permanent
-                          removal), trash.rs, native.rs (uv, journal, APT, Flatpak
+                          removal), snapshot.rs (reviewed entries), selection.rs
+                          (mixed stores), trash.rs, flatpak.rs, native.rs (uv, pnpm, journal, APT
                           commands), processes.rs, report.rs (never cleaned)
     disk_usage/           read-only Disk tab scan: mountinfo filtering, parallel
                           allocated-size walk, directory arena, path categories
@@ -154,7 +155,8 @@ design/                   website design dossier and rules (design/CLAUDE.md)
 - The Clean tab deletes permanently, and only from `domain/clean/rules.json`, Flatpak and Snap per-app cache folders, Trash, and the fixed commands in `clean/native.rs`. Everything else in `~/.cache` over 100 MiB, Docker, and older Snap revisions appear under Not cleaned with no action except opening the folder.
 - Each clean rule names exact places under HOME or an XDG base (one `*` per component), direct children to keep, the programs that use it, whether it is ticked by default, its cost, and HTTPS primary sources for both the path and its disposability. Never take entries from GPL cleaners such as Mole or BleachBit. Add only entries whose path and disposability are both proven; a folder that merely exists on one machine is not proof. List only processes that own the cache, never interpreters, compilers or the desktop shell, which would block it forever. Tick a rule by default only when everything in it is rebuilt or downloaded again without loss. Trash, logs, APT downloads, unused runtimes and Flatpak/Snap app caches always start unticked. To add a rule, edit `rules.json`; tests reject overlaps, protected paths, missing sources and unreviewed commands.
 - Clean plans use the generic `PlanStore` (same TTL and single use). A scan records each folder's device and inode; apply reopens it through real folders only, requires the same identity, refuses mounts, foreign owners and `safety/clean_paths.rs` matches, moves children into a private `.scope-clean-*` folder inside it, and deletes that without following links. The rule's folder itself stays. Trash deletes only the entries the scan reviewed. Running programs are checked at scan, confirmation and before each item; an unreadable process list blocks items that name programs.
-- Flatpak and Snap app caches keep every top folder that has a `KEEP_IN_APP_CACHES` name within three levels (edit history, credentials, models, environments, offline and site data).
+- Sandbox cleanup requires a known installed ID and a reviewed Gecko cache2 location. Keep unrecognized children, nested directories inside entry stores, and all other sandbox caches. Never authorize removal from a cache root by exclusion.
+- Bind file removal to the reviewed names and descendant metadata. Skip changes, preserve interrupted staging and report inspection failures. Keep mixed stores opt-in. Require npx receipts, exact Chromium cache leaves or stale incomplete downloads with a matching Hugging Face lock. Never delete a whole model hub, pnpm store, npm root or browser profile.
 - Clean sizes count allocated blocks, and hard-linked files only when every link is inside the folder, so shared uv and Bun files are never promised as freed. Tool-pruned caches read `Up to`, and results report measured differences.
 
 ## GPUI notes
@@ -228,10 +230,11 @@ Commands the Clean tab runs (other entries are deleted as files):
 
 | Item | Command |
 | --- | --- |
-| uv cache | `uv cache prune` |
+| uv cache | `uv cache prune --cache-dir <reviewed root> --no-config` |
+| pnpm store | `pnpm store path` and `pnpm store prune` with `--store-dir <reviewed root>` and isolated configuration |
 | System logs | `pkexec journalctl --vacuum-time=2weeks` |
-| APT downloads | `pkexec apt-get clean` |
-| Unused Flatpak runtimes | `flatpak uninstall --user --unused -y --noninteractive` |
+| APT downloads | `pkexec apt-get -o Dir::Cache::archives=/var/cache/apt/archives/ clean` |
+| Unused Flatpak runtimes | Verify user refs and commits with libflatpak before `flatpak uninstall --user --runtime --no-related --noninteractive -y <reviewed refs>` |
 
 Snap removal details use compact type/path/size rows grouped by removal effect inside the expanded app row. Removed rows have no tick marks or "Ready to remove" heading. Inline details ease their measured height when opening and closing, including after lazy Snap inspection finishes, and respect reduced-motion settings. Other markers describe effects and are not file-selection controls. Snap details have no size-column header or empty heading row. Confirmation metadata and Snap details share label-column widths, row padding, and spacing, without per-row dividers. Omit the empty recovery-snapshot message and the generic backup and size footnotes; keep inspection warnings and incomplete-size notes. Snap removal details are informational. Load them lazily from the local snapd API, measure only managed data directories with bounded workers, and refresh them at uninstall preview. Show incomplete or unavailable sizes explicitly. Never sum them into guaranteed freed space, treat paths as deletion targets, or enable purge/snapshot deletion. Normal `snap remove` may create a recovery snapshot; existing snapshots remain.
 

@@ -2333,7 +2333,7 @@
   {
     "id": "uv",
     "group": "Developer",
-    "label": "uv unused packages",
+    "label": "uv unused packages and cached environments",
     "places": [
       {
         "base": "cache",
@@ -2345,7 +2345,7 @@
       "uvx"
     ],
     "default": false,
-    "cost": "Packages may need to be downloaded or built again",
+    "cost": "Cached environments will be recreated and packages may download again",
     "command": [
       "uv",
       "cache",
@@ -2663,6 +2663,351 @@
       "https://raw.githubusercontent.com/lutris/lutris/master/lutris/runners/wine.py",
       "https://docs.gtk.org/glib/func.get_user_cache_dir.html",
       "https://download.nvidia.com/XFree86/Linux-x86_64/570.124.04/README/openglenvvariables.html"
+    ]
+  },
+  {
+    "id": "t3code-cache",
+    "group": "Apps",
+    "label": "T3 Code web and code caches",
+    "places": [
+      {
+        "base": "config",
+        "path": "t3code-v2/Cache"
+      },
+      {
+        "base": "config",
+        "path": "t3code-v2/Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "t3code-v2/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code-v2/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code-v2/DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code/Cache"
+      },
+      {
+        "base": "config",
+        "path": "t3code/Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "t3code/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code/DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code-v2/Partitions/t3code-preview-*/Cache"
+      },
+      {
+        "base": "config",
+        "path": "t3code-v2/Partitions/t3code-preview-*/Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "t3code-v2/Partitions/t3code-preview-*/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code-v2/Partitions/t3code-preview-*/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code-v2/Partitions/t3code-preview-*/DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code/Partitions/t3code-preview-*/Cache"
+      },
+      {
+        "base": "config",
+        "path": "t3code/Partitions/t3code-preview-*/Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "t3code/Partitions/t3code-preview-*/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code/Partitions/t3code-preview-*/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code/Partitions/t3code-preview-*/DawnWebGPUCache"
+      }
+    ],
+    "processes": [
+      "T3 Code",
+      "t3code",
+      "t3-code",
+      "t3code-v2",
+      "T3Code",
+      "t3",
+      "electron",
+      "Electron"
+    ],
+    "default": false,
+    "cost": "Pages may reload and scripts may recompile",
+    "selection": "chromium",
+    "evidence": [
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/net/network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://www.electronjs.org/docs/latest/api/session",
+      "https://github.com/pingdotgg/t3code/blob/main/apps/desktop/src/app/DesktopUserData.ts"
+    ]
+  },
+  {
+    "id": "claude-desktop-cache",
+    "group": "Apps",
+    "label": "Claude Desktop web and code caches",
+    "places": [
+      {
+        "base": "config",
+        "path": "Claude/Cache"
+      },
+      {
+        "base": "config",
+        "path": "Claude/Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "Claude/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "Claude/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "Claude/DawnWebGPUCache"
+      }
+    ],
+    "processes": [
+      "Claude",
+      "claude-desktop",
+      "claude",
+      "electron",
+      "Electron"
+    ],
+    "default": false,
+    "cost": "Pages may reload and scripts may recompile",
+    "selection": "chromium",
+    "evidence": [
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/net/network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://www.electronjs.org/docs/latest/api/session"
+    ]
+  },
+  {
+    "id": "opencode-desktop-cache",
+    "group": "Apps",
+    "label": "OpenCode Desktop web and code caches",
+    "places": [
+      {
+        "base": "config",
+        "path": "ai.opencode.desktop/Cache"
+      },
+      {
+        "base": "config",
+        "path": "ai.opencode.desktop/Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "ai.opencode.desktop/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "ai.opencode.desktop/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "ai.opencode.desktop/DawnWebGPUCache"
+      }
+    ],
+    "processes": [
+      "OpenCode",
+      "opencode",
+      "opencode-desktop",
+      "ai.opencode.desktop",
+      "electron",
+      "Electron"
+    ],
+    "default": false,
+    "cost": "Pages may reload and scripts may recompile",
+    "selection": "chromium",
+    "evidence": [
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/net/network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://www.electronjs.org/docs/latest/api/session"
+    ]
+  },
+  {
+    "id": "codex-desktop-cache",
+    "group": "Apps",
+    "label": "Codex Desktop web and code caches",
+    "places": [
+      {
+        "base": "cache",
+        "path": "Codex/Default/Cache"
+      },
+      {
+        "base": "cache",
+        "path": "Codex/Default/Code Cache"
+      },
+      {
+        "base": "cache",
+        "path": "Codex/Default/GPUCache"
+      },
+      {
+        "base": "cache",
+        "path": "Codex/Default/DawnGraphiteCache"
+      },
+      {
+        "base": "cache",
+        "path": "Codex/Default/DawnWebGPUCache"
+      },
+      {
+        "base": "cache",
+        "path": "Codex/Default/Partitions/codex-browser-app/Cache"
+      },
+      {
+        "base": "cache",
+        "path": "Codex/Default/Partitions/codex-browser-app/Code Cache"
+      },
+      {
+        "base": "cache",
+        "path": "Codex/Default/Partitions/codex-browser-app/GPUCache"
+      },
+      {
+        "base": "cache",
+        "path": "Codex/Default/Partitions/codex-browser-app/DawnGraphiteCache"
+      },
+      {
+        "base": "cache",
+        "path": "Codex/Default/Partitions/codex-browser-app/DawnWebGPUCache"
+      }
+    ],
+    "processes": [
+      "Codex",
+      "codex",
+      "codex-desktop",
+      "electron",
+      "Electron"
+    ],
+    "default": false,
+    "cost": "Pages may reload and scripts may recompile",
+    "selection": "chromium",
+    "evidence": [
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/net/network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://www.electronjs.org/docs/latest/api/session"
+    ]
+  },
+  {
+    "id": "npx-executions",
+    "group": "Developer",
+    "label": "npx execution cache",
+    "places": [
+      {
+        "base": "home",
+        "path": ".npm/_npx"
+      }
+    ],
+    "processes": [
+      "npm",
+      "npx",
+      "npm exec",
+      "npm-cli.js",
+      "npx-cli.js"
+    ],
+    "default": false,
+    "cost": "Cached commands will need to download again",
+    "selection": "npx",
+    "evidence": [
+      "https://docs.npmjs.com/cli/v11/commands/npm-cache/",
+      "https://raw.githubusercontent.com/npm/cli/latest/workspaces/libnpmexec/lib/index.js"
+    ]
+  },
+  {
+    "id": "hf-incomplete",
+    "group": "Developer",
+    "label": "Interrupted Hugging Face downloads",
+    "places": [
+      {
+        "base": "cache",
+        "path": "huggingface/hub/models--*/blobs"
+      },
+      {
+        "base": "cache",
+        "path": "huggingface/hub/datasets--*/blobs"
+      },
+      {
+        "base": "cache",
+        "path": "huggingface/hub/spaces--*/blobs"
+      }
+    ],
+    "processes": [
+      "hf",
+      "huggingface-cli",
+      "huggingface_hub",
+      "hf-xet"
+    ],
+    "default": false,
+    "cost": "Partial downloads idle for 7 days will have to restart",
+    "selection": "incomplete",
+    "evidence": [
+      "https://huggingface.co/docs/huggingface_hub/en/guides/manage-cache",
+      "https://raw.githubusercontent.com/huggingface/huggingface_hub/main/src/huggingface_hub/file_download.py"
+    ]
+  },
+  {
+    "id": "pnpm-store",
+    "group": "Developer",
+    "label": "Unreferenced pnpm packages",
+    "places": [
+      {
+        "base": "data",
+        "path": "pnpm/store"
+      }
+    ],
+    "processes": [
+      "pnpm",
+      "pnpm.cjs",
+      "pnpm.js"
+    ],
+    "default": false,
+    "cost": "Unused packages may need to download again",
+    "command": [
+      "pnpm",
+      "store",
+      "prune"
+    ],
+    "evidence": [
+      "https://pnpm.io/cli/store",
+      "https://pnpm.io/settings#storedir"
     ]
   }
 ]
