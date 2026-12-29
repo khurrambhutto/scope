@@ -16,6 +16,7 @@ use crate::domain::operations::{OperationPlan, OperationStage, PlanStore};
 use crate::domain::package::InstalledPackage;
 use crate::theme::{self, text, text_faint};
 
+use super::clean::{self, CleanState};
 use super::detail::detail_element;
 use super::detail_transition::DetailTransition;
 use super::dialog::Dialog;
@@ -71,8 +72,8 @@ pub struct ScopeApp {
     pub(super) package_details: super::package_detail_state::PackageDetailState,
     pub(super) open_select: Option<OpenSelect>,
     pub(super) dialog: Option<Dialog>,
-    operation: OperationController,
-    gate_generation: u64,
+    pub(super) operation: OperationController,
+    pub(super) gate_generation: u64,
     _gate_observer: Subscription,
     pub(super) operation_status: Option<OperationStatus>,
     pub(super) plans: PlanStore,
@@ -85,6 +86,7 @@ pub struct ScopeApp {
     smooth_scroll: SmoothScroll,
     pub(super) packages: PackageListModel,
     pub(super) disk: DiskState,
+    pub(super) clean: CleanState,
     pub(super) keyboard: KeyboardNav,
     _focus_lost: Subscription,
 }
@@ -138,6 +140,7 @@ impl ScopeApp {
             list_state,
             packages: PackageListModel::default(),
             disk: DiskState::default(),
+            clean: CleanState::default(),
             keyboard: KeyboardNav::new(cx),
             _focus_lost: cx.on_focus_lost(window, |this, window, cx| {
                 this.restore_lost_focus(window, cx);
@@ -224,8 +227,10 @@ impl ScopeApp {
     pub(super) fn set_view_mode(&mut self, mode: ViewMode, cx: &mut Context<Self>) {
         self.view_mode = mode;
         self.open_select = None;
-        if mode == ViewMode::Disk {
-            self.ensure_disk_scan(cx);
+        match mode {
+            ViewMode::Disk => self.ensure_disk_scan(cx),
+            ViewMode::Clean => self.ensure_clean_scan(cx),
+            ViewMode::Uninstall | ViewMode::Updates => {}
         }
         cx.notify();
     }
@@ -508,6 +513,7 @@ impl ScopeApp {
             self.operation.cancel_preview();
         }
         self.dialog = None;
+        self.clean.confirm = None;
         self.settings_open = false;
         self.updater.confirming = false;
         cx.notify();
@@ -773,9 +779,15 @@ impl Render for ScopeApp {
 
         let banner_children = self.banner_stack(&entity);
 
-        let disk_view = self.view_mode == ViewMode::Disk;
-        let disk_page =
-            disk_view.then(|| disk::page(&mut self.disk, &entity, corner_radius, window));
+        let page = match self.view_mode {
+            ViewMode::Disk => Some(disk::page(&mut self.disk, &entity, corner_radius, window)),
+            ViewMode::Clean => {
+                let busy = self.operation.is_applying() || OperationGate::busy(cx);
+                Some(clean::page(&self.clean, &entity, busy))
+            }
+            ViewMode::Uninstall | ViewMode::Updates => None,
+        };
+        let app_list = page.is_none();
 
         let operation_footer = self
             .operation_status
@@ -784,6 +796,8 @@ impl Render for ScopeApp {
 
         let dialog_el: Option<AnyElement> = if self.dialog.is_some() {
             Some(self.dialog_element(&entity, corner_radius))
+        } else if let Some(plan) = &self.clean.confirm {
+            Some(clean::confirmation(plan, &entity, corner_radius))
         } else if self.settings_open {
             Some(self.settings_element(&entity, corner_radius))
         } else {
@@ -821,13 +835,15 @@ impl Render for ScopeApp {
             .text_color(text())
             .font_family(theme::FONT_FAMILY)
             .on_action(cx.listener(|this, _: &CloseDialog, window, cx| {
-                if this.dialog.is_some() || this.settings_open {
+                if this.dialog.is_some() || this.settings_open || this.clean.confirm.is_some() {
                     this.close_dialog(cx);
                 } else if this.open_select.is_some() {
                     this.open_select = None;
                     cx.notify();
                 } else if this.view_mode == ViewMode::Disk {
                     this.disk_escape(cx);
+                } else if this.view_mode == ViewMode::Clean {
+                    this.clean_escape(cx);
                 } else {
                     this.search_input.update(cx, |input, cx| {
                         if !input.value().is_empty() {
@@ -837,13 +853,15 @@ impl Render for ScopeApp {
                     cx.notify();
                 }
             }))
-            .on_action(cx.listener(|this, _: &Rescan, _window, cx| {
-                if this.view_mode == ViewMode::Disk {
-                    this.restart_disk_scan(cx);
-                } else if !this.refreshing {
-                    this.start_scan(cx);
-                }
-            }))
+            .on_action(
+                cx.listener(|this, _: &Rescan, _window, cx| match this.view_mode {
+                    ViewMode::Disk => this.restart_disk_scan(cx),
+                    ViewMode::Clean if this.operation.is_applying() => {}
+                    ViewMode::Clean => this.restart_clean_scan(cx),
+                    _ if this.refreshing => {}
+                    _ => this.start_scan(cx),
+                }),
+            )
             .on_action(cx.listener(|this, _: &keyboard::FocusNext, window, cx| {
                 this.move_focus(true, window, cx);
             }))
@@ -868,15 +886,15 @@ impl Render for ScopeApp {
                 this.toggle_active_row(window, cx);
             }))
             .child(title_bar(
-                self.view_navigation(cx),
+                self.view_navigation(window.viewport_size().width < px(840.), cx),
                 corner_radius,
                 act(&entity, |this, cx| this.open_settings(cx)),
                 !self.operation.is_applying(),
             ))
-            .when(!disk_view, |this| this.child(self.filters(cx)))
+            .when(app_list, |this| this.child(self.filters(cx)))
             .children(banner_children)
-            .when_some(disk_page, |this, page| this.child(page))
-            .when(!disk_view, |this| {
+            .when_some(page, |this, page| this.child(page))
+            .when(app_list, |this| {
                 this.child(
                     div()
                         .flex()

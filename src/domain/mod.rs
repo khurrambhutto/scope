@@ -2,6 +2,7 @@ pub mod app_bundle;
 pub mod app_data;
 pub mod appimage;
 pub mod apt;
+pub mod clean;
 pub mod desktop_entries;
 pub mod disk_usage;
 pub mod export;

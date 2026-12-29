@@ -1,4 +1,5 @@
 pub mod app_view;
+mod clean;
 pub mod detail;
 mod detail_transition;
 pub mod dialog;

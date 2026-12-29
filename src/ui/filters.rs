@@ -20,6 +20,7 @@ pub(super) enum ViewMode {
     Uninstall,
     Updates,
     Disk,
+    Clean,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -32,6 +33,8 @@ pub(super) enum SourceFilter {
     AppImage,
     Others,
 }
+
+const ICON_CLEAN: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/assets/clean.svg");
 
 impl SourceFilter {
     pub(super) fn label(self) -> &'static str {
@@ -94,7 +97,11 @@ pub(super) enum OpenSelect {
 }
 
 impl ScopeApp {
-    pub(super) fn view_navigation(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn view_navigation(
+        &self,
+        compact: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let entity = cx.entity().downgrade();
         div()
             .flex()
@@ -110,26 +117,37 @@ impl ScopeApp {
                     (
                         "view-apps",
                         "Apps",
-                        IconName::LayoutDashboard,
+                        Icon::new(IconName::LayoutDashboard),
                         ViewMode::Uninstall,
                     ),
                     (
                         "view-updates",
                         "Updates",
-                        IconName::RefreshCw,
+                        Icon::new(IconName::RefreshCw),
                         ViewMode::Updates,
                     ),
-                    ("view-disk", "Disk", IconName::ChartPie, ViewMode::Disk),
+                    (
+                        "view-disk",
+                        "Disk",
+                        Icon::new(IconName::ChartPie),
+                        ViewMode::Disk,
+                    ),
+                    (
+                        "view-clean",
+                        "Clean",
+                        Icon::empty().path(ICON_CLEAN),
+                        ViewMode::Clean,
+                    ),
                 ]
                 .into_iter()
                 .map(|(id, label, icon, mode)| {
                     let active = self.view_mode == mode;
                     Button::new(id)
                         .label(label)
-                        .icon(icon)
+                        .when(!compact, |button| button.icon(icon))
                         .rounded(px(18.))
                         .h(px(30.))
-                        .px(px(16.))
+                        .px(px(if compact { 10. } else { 16. }))
                         .text_size(px(13.))
                         .custom(
                             ButtonCustomVariant::new(cx)

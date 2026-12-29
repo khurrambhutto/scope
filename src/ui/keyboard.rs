@@ -197,7 +197,7 @@ impl ScopeApp {
 
     /// The open dialog or source menu, which keeps Tab inside it.
     fn open_overlay(&self) -> Option<FocusHandle> {
-        if self.dialog.is_some() || self.settings_open {
+        if self.dialog.is_some() || self.settings_open || self.clean.confirm.is_some() {
             Some(self.keyboard.modal.clone())
         } else {
             (self.open_select == Some(OpenSelect::Source)).then(|| self.keyboard.menu.clone())
@@ -237,9 +237,11 @@ impl ScopeApp {
     pub(super) fn restore_lost_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(overlay) = self.open_overlay() {
             overlay.focus(window, cx);
-        } else if self.view_mode != ViewMode::Disk && !self.packages.is_empty() {
+        } else if !matches!(self.view_mode, ViewMode::Disk | ViewMode::Clean)
+            && !self.packages.is_empty()
+        {
             self.keyboard.list.focus(window, cx);
-        } else if self.view_mode != ViewMode::Disk {
+        } else if !matches!(self.view_mode, ViewMode::Disk | ViewMode::Clean) {
             self.focus_search(window, cx);
         }
         cx.notify();

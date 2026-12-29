@@ -9,6 +9,7 @@ use futures::channel::{mpsc, oneshot};
 
 mod scan_cache;
 
+use crate::domain::clean::{self, CleanItem, CleanPlan, CleanResult};
 use crate::domain::disk_usage::{self, ScanOptions, ScanProgress};
 use crate::domain::operations::{
     now_ms, uninstall, update, Operation, OperationPlan, OperationResult, OperationStage,
@@ -99,6 +100,72 @@ pub fn spawn_disk_scan(
                 cancel.store(true, std::sync::atomic::Ordering::Relaxed);
             }
         });
+    });
+}
+
+/// Streams what the Clean view can clean. The channel closes when the scan ends.
+pub fn spawn_clean_scan(
+    names: std::collections::HashMap<String, String>,
+    cancel: Arc<AtomicBool>,
+    tx: mpsc::UnboundedSender<clean::ScanUpdate>,
+) {
+    let runtimes = tx.clone();
+    std::thread::spawn(move || {
+        if let Some(update) = block_on(clean::unused_runtimes()) {
+            let _ = runtimes.unbounded_send(update);
+        }
+    });
+    let reports = tx.clone();
+    std::thread::spawn(move || {
+        for report in block_on(clean::tool_reports()) {
+            let _ = reports.unbounded_send(clean::ScanUpdate::Report(report));
+        }
+    });
+    std::thread::spawn(move || {
+        clean::scan(&names, &cancel, &|update| {
+            if tx.unbounded_send(update).is_err() {
+                cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        });
+    });
+}
+
+pub fn spawn_clean_preview(
+    plans: PlanStore<CleanPlan>,
+    items: Vec<CleanItem>,
+    tx: oneshot::Sender<CleanPlan>,
+) {
+    std::thread::spawn(move || {
+        let plan = CleanPlan::prepare(items);
+        plans.issue(plan.clone());
+        let _ = tx.send(plan);
+    });
+}
+
+pub enum CleanMsg {
+    /// The index of the item being cleaned.
+    Item(usize),
+    Done(CleanResult),
+}
+
+pub fn spawn_clean_apply(
+    plans: PlanStore<CleanPlan>,
+    plan_id: String,
+    tx: mpsc::UnboundedSender<CleanMsg>,
+) {
+    std::thread::spawn(move || {
+        let Some(plan) = plans.take(&plan_id) else {
+            let _ = tx.unbounded_send(CleanMsg::Done(CleanResult {
+                freed: 0,
+                problems: vec!["The preview expired. Nothing was cleaned.".into()],
+            }));
+            return;
+        };
+        let steps = tx.clone();
+        let result = block_on(clean::apply(plan, &move |index| {
+            let _ = steps.unbounded_send(CleanMsg::Item(index));
+        }));
+        let _ = tx.unbounded_send(CleanMsg::Done(result));
     });
 }
 

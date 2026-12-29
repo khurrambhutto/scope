@@ -51,11 +51,7 @@ impl OperationController {
         self.apply_request == Some(request)
     }
 
-    pub fn finish_apply(
-        &mut self,
-        request: u64,
-        result: OperationResult,
-    ) -> Option<OperationResult> {
+    pub fn finish_apply<T>(&mut self, request: u64, result: T) -> Option<T> {
         if !self.accepts_apply(request) {
             return None;
         }

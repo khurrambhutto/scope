@@ -1,3 +1,4 @@
+pub(crate) mod clean_paths;
 pub(crate) mod login_shell;
 
 use crate::domain::package::PackageSource;

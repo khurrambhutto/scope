@@ -1,0 +1,3013 @@
+[
+  {
+    "id": "brave-beta-graphics",
+    "group": "Browsers",
+    "label": "Brave Beta code and shaders",
+    "places": [
+      {
+        "base": "cache",
+        "path": "BraveSoftware/Brave-Browser-Beta/Default/Code Cache"
+      },
+      {
+        "base": "cache",
+        "path": "BraveSoftware/Brave-Browser-Beta/Profile */Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Beta/Default/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Beta/Default/DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Beta/Default/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Beta/Profile */GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Beta/Profile */DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Beta/Profile */DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Beta/ShaderCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Beta/GrShaderCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Beta/GraphiteDawnCache"
+      }
+    ],
+    "processes": [
+      "brave",
+      "brave-browser",
+      "brave-browser-beta",
+      "brave-browser-nightly",
+      "brave-browser-dev",
+      "brave-browser-stable",
+      "brave-beta",
+      "brave-nightly",
+      "brave-dev"
+    ],
+    "default": true,
+    "cost": "Scripts and graphics may take longer to load once",
+    "evidence": [
+      "https://raw.githubusercontent.com/chromium/chromium/main/docs/user_data_dir.md",
+      "https://raw.githubusercontent.com/brave/brave-core/master/chromium_src/chrome/common/chrome_paths_linux.cc",
+      "https://raw.githubusercontent.com/brave/brave-core/master/common/brave_channel_info_posix.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/chrome_content_browser_client.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/storage_partition_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/common/gpu_disk_cache_type.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/gpu/gpu_disk_cache_factory.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/host/gpu_disk_cache.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_paths_linux.cc"
+    ]
+  },
+  {
+    "id": "brave-beta-web",
+    "group": "Browsers",
+    "label": "Brave Beta web cache",
+    "places": [
+      {
+        "base": "cache",
+        "path": "BraveSoftware/Brave-Browser-Beta/Default/Cache"
+      },
+      {
+        "base": "cache",
+        "path": "BraveSoftware/Brave-Browser-Beta/Profile */Cache"
+      }
+    ],
+    "processes": [
+      "brave",
+      "brave-browser",
+      "brave-browser-beta",
+      "brave-browser-nightly",
+      "brave-browser-dev",
+      "brave-browser-stable",
+      "brave-beta",
+      "brave-nightly",
+      "brave-dev"
+    ],
+    "default": false,
+    "cost": "Pages may need a connection to load again",
+    "evidence": [
+      "https://raw.githubusercontent.com/chromium/chromium/main/docs/user_data_dir.md",
+      "https://raw.githubusercontent.com/brave/brave-core/master/chromium_src/chrome/common/chrome_paths_linux.cc",
+      "https://raw.githubusercontent.com/brave/brave-core/master/common/brave_channel_info_posix.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/net/profile_network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc"
+    ]
+  },
+  {
+    "id": "brave-dev-graphics",
+    "group": "Browsers",
+    "label": "Brave Dev code and shaders",
+    "places": [
+      {
+        "base": "cache",
+        "path": "BraveSoftware/Brave-Browser-Dev/Default/Code Cache"
+      },
+      {
+        "base": "cache",
+        "path": "BraveSoftware/Brave-Browser-Dev/Profile */Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Dev/Default/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Dev/Default/DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Dev/Default/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Dev/Profile */GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Dev/Profile */DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Dev/Profile */DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Dev/ShaderCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Dev/GrShaderCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Dev/GraphiteDawnCache"
+      }
+    ],
+    "processes": [
+      "brave",
+      "brave-browser",
+      "brave-browser-beta",
+      "brave-browser-nightly",
+      "brave-browser-dev",
+      "brave-browser-stable",
+      "brave-beta",
+      "brave-nightly",
+      "brave-dev"
+    ],
+    "default": true,
+    "cost": "Scripts and graphics may take longer to load once",
+    "evidence": [
+      "https://raw.githubusercontent.com/chromium/chromium/main/docs/user_data_dir.md",
+      "https://raw.githubusercontent.com/brave/brave-core/master/chromium_src/chrome/common/chrome_paths_linux.cc",
+      "https://raw.githubusercontent.com/brave/brave-core/master/common/brave_channel_info_posix.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/chrome_content_browser_client.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/storage_partition_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/common/gpu_disk_cache_type.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/gpu/gpu_disk_cache_factory.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/host/gpu_disk_cache.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_paths_linux.cc"
+    ]
+  },
+  {
+    "id": "brave-dev-web",
+    "group": "Browsers",
+    "label": "Brave Dev web cache",
+    "places": [
+      {
+        "base": "cache",
+        "path": "BraveSoftware/Brave-Browser-Dev/Default/Cache"
+      },
+      {
+        "base": "cache",
+        "path": "BraveSoftware/Brave-Browser-Dev/Profile */Cache"
+      }
+    ],
+    "processes": [
+      "brave",
+      "brave-browser",
+      "brave-browser-beta",
+      "brave-browser-nightly",
+      "brave-browser-dev",
+      "brave-browser-stable",
+      "brave-beta",
+      "brave-nightly",
+      "brave-dev"
+    ],
+    "default": false,
+    "cost": "Pages may need a connection to load again",
+    "evidence": [
+      "https://raw.githubusercontent.com/chromium/chromium/main/docs/user_data_dir.md",
+      "https://raw.githubusercontent.com/brave/brave-core/master/chromium_src/chrome/common/chrome_paths_linux.cc",
+      "https://raw.githubusercontent.com/brave/brave-core/master/common/brave_channel_info_posix.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/net/profile_network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc"
+    ]
+  },
+  {
+    "id": "brave-graphics",
+    "group": "Browsers",
+    "label": "Brave code and shaders",
+    "places": [
+      {
+        "base": "cache",
+        "path": "BraveSoftware/Brave-Browser/Default/Code Cache"
+      },
+      {
+        "base": "cache",
+        "path": "BraveSoftware/Brave-Browser/Profile */Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser/Default/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser/Default/DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser/Default/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser/Profile */GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser/Profile */DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser/Profile */DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser/ShaderCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser/GrShaderCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser/GraphiteDawnCache"
+      }
+    ],
+    "processes": [
+      "brave",
+      "brave-browser",
+      "brave-browser-beta",
+      "brave-browser-nightly",
+      "brave-browser-dev",
+      "brave-browser-stable",
+      "brave-beta",
+      "brave-nightly",
+      "brave-dev"
+    ],
+    "default": true,
+    "cost": "Scripts and graphics may take longer to load once",
+    "evidence": [
+      "https://raw.githubusercontent.com/chromium/chromium/main/docs/user_data_dir.md",
+      "https://raw.githubusercontent.com/brave/brave-core/master/chromium_src/chrome/common/chrome_paths_linux.cc",
+      "https://raw.githubusercontent.com/brave/brave-core/master/common/brave_channel_info_posix.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/chrome_content_browser_client.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/storage_partition_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/common/gpu_disk_cache_type.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/gpu/gpu_disk_cache_factory.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/host/gpu_disk_cache.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_paths_linux.cc"
+    ]
+  },
+  {
+    "id": "brave-nightly-graphics",
+    "group": "Browsers",
+    "label": "Brave Nightly code and shaders",
+    "places": [
+      {
+        "base": "cache",
+        "path": "BraveSoftware/Brave-Browser-Nightly/Default/Code Cache"
+      },
+      {
+        "base": "cache",
+        "path": "BraveSoftware/Brave-Browser-Nightly/Profile */Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Nightly/Default/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Nightly/Default/DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Nightly/Default/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Nightly/Profile */GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Nightly/Profile */DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Nightly/Profile */DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Nightly/ShaderCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Nightly/GrShaderCache"
+      },
+      {
+        "base": "config",
+        "path": "BraveSoftware/Brave-Browser-Nightly/GraphiteDawnCache"
+      }
+    ],
+    "processes": [
+      "brave",
+      "brave-browser",
+      "brave-browser-beta",
+      "brave-browser-nightly",
+      "brave-browser-dev",
+      "brave-browser-stable",
+      "brave-beta",
+      "brave-nightly",
+      "brave-dev"
+    ],
+    "default": true,
+    "cost": "Scripts and graphics may take longer to load once",
+    "evidence": [
+      "https://raw.githubusercontent.com/chromium/chromium/main/docs/user_data_dir.md",
+      "https://raw.githubusercontent.com/brave/brave-core/master/chromium_src/chrome/common/chrome_paths_linux.cc",
+      "https://raw.githubusercontent.com/brave/brave-core/master/common/brave_channel_info_posix.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/chrome_content_browser_client.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/storage_partition_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/common/gpu_disk_cache_type.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/gpu/gpu_disk_cache_factory.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/host/gpu_disk_cache.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_paths_linux.cc"
+    ]
+  },
+  {
+    "id": "brave-nightly-web",
+    "group": "Browsers",
+    "label": "Brave Nightly web cache",
+    "places": [
+      {
+        "base": "cache",
+        "path": "BraveSoftware/Brave-Browser-Nightly/Default/Cache"
+      },
+      {
+        "base": "cache",
+        "path": "BraveSoftware/Brave-Browser-Nightly/Profile */Cache"
+      }
+    ],
+    "processes": [
+      "brave",
+      "brave-browser",
+      "brave-browser-beta",
+      "brave-browser-nightly",
+      "brave-browser-dev",
+      "brave-browser-stable",
+      "brave-beta",
+      "brave-nightly",
+      "brave-dev"
+    ],
+    "default": false,
+    "cost": "Pages may need a connection to load again",
+    "evidence": [
+      "https://raw.githubusercontent.com/chromium/chromium/main/docs/user_data_dir.md",
+      "https://raw.githubusercontent.com/brave/brave-core/master/chromium_src/chrome/common/chrome_paths_linux.cc",
+      "https://raw.githubusercontent.com/brave/brave-core/master/common/brave_channel_info_posix.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/net/profile_network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc"
+    ]
+  },
+  {
+    "id": "brave-web",
+    "group": "Browsers",
+    "label": "Brave web cache",
+    "places": [
+      {
+        "base": "cache",
+        "path": "BraveSoftware/Brave-Browser/Default/Cache"
+      },
+      {
+        "base": "cache",
+        "path": "BraveSoftware/Brave-Browser/Profile */Cache"
+      }
+    ],
+    "processes": [
+      "brave",
+      "brave-browser",
+      "brave-browser-beta",
+      "brave-browser-nightly",
+      "brave-browser-dev",
+      "brave-browser-stable",
+      "brave-beta",
+      "brave-nightly",
+      "brave-dev"
+    ],
+    "default": false,
+    "cost": "Pages may need a connection to load again",
+    "evidence": [
+      "https://raw.githubusercontent.com/chromium/chromium/main/docs/user_data_dir.md",
+      "https://raw.githubusercontent.com/brave/brave-core/master/chromium_src/chrome/common/chrome_paths_linux.cc",
+      "https://raw.githubusercontent.com/brave/brave-core/master/common/brave_channel_info_posix.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/net/profile_network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc"
+    ]
+  },
+  {
+    "id": "chrome-beta-graphics",
+    "group": "Browsers",
+    "label": "Chrome Beta code and shaders",
+    "places": [
+      {
+        "base": "cache",
+        "path": "google-chrome-beta/Default/Code Cache"
+      },
+      {
+        "base": "cache",
+        "path": "google-chrome-beta/Profile */Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-beta/Default/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-beta/Default/DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-beta/Default/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-beta/Profile */GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-beta/Profile */DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-beta/Profile */DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-beta/ShaderCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-beta/GrShaderCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-beta/GraphiteDawnCache"
+      }
+    ],
+    "processes": [
+      "chrome",
+      "google-chrome-beta"
+    ],
+    "default": true,
+    "cost": "Scripts and graphics may take longer to load once",
+    "evidence": [
+      "https://raw.githubusercontent.com/chromium/chromium/main/docs/user_data_dir.md",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/chrome_content_browser_client.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/storage_partition_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/common/gpu_disk_cache_type.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/gpu/gpu_disk_cache_factory.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/host/gpu_disk_cache.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_paths_linux.cc"
+    ]
+  },
+  {
+    "id": "chrome-beta-web",
+    "group": "Browsers",
+    "label": "Chrome Beta web cache",
+    "places": [
+      {
+        "base": "cache",
+        "path": "google-chrome-beta/Default/Cache"
+      },
+      {
+        "base": "cache",
+        "path": "google-chrome-beta/Profile */Cache"
+      }
+    ],
+    "processes": [
+      "chrome",
+      "google-chrome-beta"
+    ],
+    "default": false,
+    "cost": "Pages may need a connection to load again",
+    "evidence": [
+      "https://raw.githubusercontent.com/chromium/chromium/main/docs/user_data_dir.md",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/net/profile_network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc"
+    ]
+  },
+  {
+    "id": "chrome-canary-graphics",
+    "group": "Browsers",
+    "label": "Chrome Canary code and shaders",
+    "places": [
+      {
+        "base": "cache",
+        "path": "google-chrome-canary/Default/Code Cache"
+      },
+      {
+        "base": "cache",
+        "path": "google-chrome-canary/Profile */Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-canary/Default/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-canary/Default/DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-canary/Default/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-canary/Profile */GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-canary/Profile */DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-canary/Profile */DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-canary/ShaderCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-canary/GrShaderCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-canary/GraphiteDawnCache"
+      }
+    ],
+    "processes": [
+      "chrome",
+      "google-chrome-canary"
+    ],
+    "default": true,
+    "cost": "Scripts and graphics may take longer to load once",
+    "evidence": [
+      "https://raw.githubusercontent.com/chromium/chromium/main/docs/user_data_dir.md",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/chrome_content_browser_client.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/storage_partition_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/common/gpu_disk_cache_type.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/gpu/gpu_disk_cache_factory.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/host/gpu_disk_cache.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_paths_linux.cc"
+    ]
+  },
+  {
+    "id": "chrome-canary-web",
+    "group": "Browsers",
+    "label": "Chrome Canary web cache",
+    "places": [
+      {
+        "base": "cache",
+        "path": "google-chrome-canary/Default/Cache"
+      },
+      {
+        "base": "cache",
+        "path": "google-chrome-canary/Profile */Cache"
+      }
+    ],
+    "processes": [
+      "chrome",
+      "google-chrome-canary"
+    ],
+    "default": false,
+    "cost": "Pages may need a connection to load again",
+    "evidence": [
+      "https://raw.githubusercontent.com/chromium/chromium/main/docs/user_data_dir.md",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/net/profile_network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc"
+    ]
+  },
+  {
+    "id": "chrome-dev-graphics",
+    "group": "Browsers",
+    "label": "Chrome Dev code and shaders",
+    "places": [
+      {
+        "base": "cache",
+        "path": "google-chrome-unstable/Default/Code Cache"
+      },
+      {
+        "base": "cache",
+        "path": "google-chrome-unstable/Profile */Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-unstable/Default/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-unstable/Default/DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-unstable/Default/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-unstable/Profile */GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-unstable/Profile */DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-unstable/Profile */DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-unstable/ShaderCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-unstable/GrShaderCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome-unstable/GraphiteDawnCache"
+      }
+    ],
+    "processes": [
+      "chrome",
+      "google-chrome-unstable"
+    ],
+    "default": true,
+    "cost": "Scripts and graphics may take longer to load once",
+    "evidence": [
+      "https://raw.githubusercontent.com/chromium/chromium/main/docs/user_data_dir.md",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/chrome_content_browser_client.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/storage_partition_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/common/gpu_disk_cache_type.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/gpu/gpu_disk_cache_factory.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/host/gpu_disk_cache.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_paths_linux.cc"
+    ]
+  },
+  {
+    "id": "chrome-dev-web",
+    "group": "Browsers",
+    "label": "Chrome Dev web cache",
+    "places": [
+      {
+        "base": "cache",
+        "path": "google-chrome-unstable/Default/Cache"
+      },
+      {
+        "base": "cache",
+        "path": "google-chrome-unstable/Profile */Cache"
+      }
+    ],
+    "processes": [
+      "chrome",
+      "google-chrome-unstable"
+    ],
+    "default": false,
+    "cost": "Pages may need a connection to load again",
+    "evidence": [
+      "https://raw.githubusercontent.com/chromium/chromium/main/docs/user_data_dir.md",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/net/profile_network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc"
+    ]
+  },
+  {
+    "id": "chrome-graphics",
+    "group": "Browsers",
+    "label": "Google Chrome code and shaders",
+    "places": [
+      {
+        "base": "cache",
+        "path": "google-chrome/Default/Code Cache"
+      },
+      {
+        "base": "cache",
+        "path": "google-chrome/Profile */Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome/Default/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome/Default/DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome/Default/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome/Profile */GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome/Profile */DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome/Profile */DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome/ShaderCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome/GrShaderCache"
+      },
+      {
+        "base": "config",
+        "path": "google-chrome/GraphiteDawnCache"
+      }
+    ],
+    "processes": [
+      "chrome",
+      "google-chrome",
+      "google-chrome-stable"
+    ],
+    "default": true,
+    "cost": "Scripts and graphics may take longer to load once",
+    "evidence": [
+      "https://raw.githubusercontent.com/chromium/chromium/main/docs/user_data_dir.md",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/chrome_content_browser_client.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/storage_partition_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/common/gpu_disk_cache_type.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/gpu/gpu_disk_cache_factory.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/host/gpu_disk_cache.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_paths_linux.cc"
+    ]
+  },
+  {
+    "id": "chrome-web",
+    "group": "Browsers",
+    "label": "Google Chrome web cache",
+    "places": [
+      {
+        "base": "cache",
+        "path": "google-chrome/Default/Cache"
+      },
+      {
+        "base": "cache",
+        "path": "google-chrome/Profile */Cache"
+      }
+    ],
+    "processes": [
+      "chrome",
+      "google-chrome",
+      "google-chrome-stable"
+    ],
+    "default": false,
+    "cost": "Pages may need a connection to load again",
+    "evidence": [
+      "https://raw.githubusercontent.com/chromium/chromium/main/docs/user_data_dir.md",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/net/profile_network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc"
+    ]
+  },
+  {
+    "id": "chromium-graphics",
+    "group": "Browsers",
+    "label": "Chromium code and shaders",
+    "places": [
+      {
+        "base": "cache",
+        "path": "chromium/Default/Code Cache"
+      },
+      {
+        "base": "cache",
+        "path": "chromium/Profile */Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "chromium/Default/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "chromium/Default/DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "chromium/Default/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "chromium/Profile */GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "chromium/Profile */DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "chromium/Profile */DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "chromium/ShaderCache"
+      },
+      {
+        "base": "config",
+        "path": "chromium/GrShaderCache"
+      },
+      {
+        "base": "config",
+        "path": "chromium/GraphiteDawnCache"
+      }
+    ],
+    "processes": [
+      "chromium",
+      "chromium-browser",
+      "chrome"
+    ],
+    "default": true,
+    "cost": "Scripts and graphics may take longer to load once",
+    "evidence": [
+      "https://raw.githubusercontent.com/chromium/chromium/main/docs/user_data_dir.md",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/chrome_content_browser_client.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/storage_partition_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/common/gpu_disk_cache_type.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/gpu/gpu_disk_cache_factory.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/host/gpu_disk_cache.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_paths_linux.cc"
+    ]
+  },
+  {
+    "id": "chromium-web",
+    "group": "Browsers",
+    "label": "Chromium web cache",
+    "places": [
+      {
+        "base": "cache",
+        "path": "chromium/Default/Cache"
+      },
+      {
+        "base": "cache",
+        "path": "chromium/Profile */Cache"
+      }
+    ],
+    "processes": [
+      "chromium",
+      "chromium-browser",
+      "chrome"
+    ],
+    "default": false,
+    "cost": "Pages may need a connection to load again",
+    "evidence": [
+      "https://raw.githubusercontent.com/chromium/chromium/main/docs/user_data_dir.md",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/net/profile_network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc"
+    ]
+  },
+  {
+    "id": "epiphany-web",
+    "group": "Browsers",
+    "label": "GNOME Web cache",
+    "places": [
+      {
+        "base": "cache",
+        "path": "epiphany/WebKitCache"
+      }
+    ],
+    "processes": [
+      "epiphany",
+      "epiphany-browser",
+      "epiphany-webapp"
+    ],
+    "default": false,
+    "cost": "Some pages may need to load online again",
+    "evidence": [
+      "https://raw.githubusercontent.com/GNOME/epiphany/main/lib/ephy-file-helpers.c",
+      "https://docs.gtk.org/glib/func.get_user_cache_dir.html",
+      "https://raw.githubusercontent.com/GNOME/epiphany/main/embed/ephy-embed-shell.c",
+      "https://raw.githubusercontent.com/WebKit/WebKit/main/Source/WebKit/UIProcess/WebsiteData/WebsiteDataStoreConfiguration.cpp",
+      "https://raw.githubusercontent.com/WebKit/WebKit/main/Source/WebKit/UIProcess/WebsiteData/WebsiteDataStore.cpp",
+      "https://raw.githubusercontent.com/WebKit/WebKit/main/Source/WebKit/UIProcess/WebsiteData/glib/WebsiteDataStoreGLib.cpp",
+      "https://webkitgtk.org/reference/webkitgtk/stable/flags.WebsiteDataTypes.html",
+      "https://webkitgtk.org/reference/webkitgtk/stable/method.WebsiteDataManager.clear.html"
+    ]
+  },
+  {
+    "id": "firefox-web",
+    "group": "Browsers",
+    "label": "Firefox web cache",
+    "places": [
+      {
+        "base": "cache",
+        "path": "mozilla/firefox/*/cache2"
+      }
+    ],
+    "processes": [
+      "firefox",
+      "firefox-bin",
+      "firefox-esr",
+      "firefox-devedition",
+      "firefox-nightly",
+      "firefox-dev",
+      "firefox-developer-edition",
+      "firefox-esr-bin"
+    ],
+    "default": false,
+    "cost": "Cached responses may be unavailable offline",
+    "evidence": [
+      "https://raw.githubusercontent.com/mozilla-firefox/firefox/main/browser/moz.configure",
+      "https://raw.githubusercontent.com/mozilla-firefox/firefox/main/build/moz.configure/init.configure",
+      "https://raw.githubusercontent.com/mozilla-firefox/firefox/main/toolkit/xre/nsXREDirProvider.cpp",
+      "https://raw.githubusercontent.com/mozilla-firefox/firefox/main/toolkit/profile/nsToolkitProfileService.cpp",
+      "https://raw.githubusercontent.com/mozilla-firefox/firefox/main/netwerk/cache2/CacheFileIOManager.cpp",
+      "https://raw.githubusercontent.com/mozilla-firefox/firefox/main/netwerk/cache2/CacheStorageService.cpp",
+      "https://firefox-source-docs.mozilla.org/networking/cache2/doc.html",
+      "https://raw.githubusercontent.com/mozilla-firefox/firefox/main/browser/branding/aurora/configure.sh"
+    ]
+  },
+  {
+    "id": "helium-graphics",
+    "group": "Browsers",
+    "label": "Helium code and shaders",
+    "places": [
+      {
+        "base": "cache",
+        "path": "net.imput.helium/Default/Code Cache"
+      },
+      {
+        "base": "cache",
+        "path": "net.imput.helium/Profile */Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "net.imput.helium/Default/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "net.imput.helium/Default/DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "net.imput.helium/Default/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "net.imput.helium/Profile */GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "net.imput.helium/Profile */DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "net.imput.helium/Profile */DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "net.imput.helium/ShaderCache"
+      },
+      {
+        "base": "config",
+        "path": "net.imput.helium/GrShaderCache"
+      },
+      {
+        "base": "config",
+        "path": "net.imput.helium/GraphiteDawnCache"
+      }
+    ],
+    "processes": [
+      "helium",
+      "helium-browser",
+      "net.imput.helium"
+    ],
+    "default": true,
+    "cost": "Scripts and graphics may take longer to load once",
+    "evidence": [
+      "https://raw.githubusercontent.com/chromium/chromium/main/docs/user_data_dir.md",
+      "https://raw.githubusercontent.com/imputnet/helium/main/patches/helium/linux/change-chromium-branding.patch",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/chrome_content_browser_client.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/storage_partition_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/common/gpu_disk_cache_type.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/gpu/gpu_disk_cache_factory.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/host/gpu_disk_cache.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_paths_linux.cc"
+    ]
+  },
+  {
+    "id": "helium-web",
+    "group": "Browsers",
+    "label": "Helium web cache",
+    "places": [
+      {
+        "base": "cache",
+        "path": "net.imput.helium/Default/Cache"
+      },
+      {
+        "base": "cache",
+        "path": "net.imput.helium/Profile */Cache"
+      }
+    ],
+    "processes": [
+      "helium",
+      "helium-browser",
+      "net.imput.helium"
+    ],
+    "default": false,
+    "cost": "Pages may need a connection to load again",
+    "evidence": [
+      "https://raw.githubusercontent.com/chromium/chromium/main/docs/user_data_dir.md",
+      "https://raw.githubusercontent.com/imputnet/helium/main/patches/helium/linux/change-chromium-branding.patch",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/browser/net/profile_network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc"
+    ]
+  },
+  {
+    "id": "zen-web",
+    "group": "Browsers",
+    "label": "Zen web cache",
+    "places": [
+      {
+        "base": "cache",
+        "path": "zen/*/cache2"
+      }
+    ],
+    "processes": [
+      "zen",
+      "zen-bin",
+      "zen-browser",
+      "zen-twilight"
+    ],
+    "default": false,
+    "cost": "Cached responses may be unavailable offline",
+    "evidence": [
+      "https://raw.githubusercontent.com/zen-browser/desktop/dev/src/toolkit/moz-configure.patch",
+      "https://raw.githubusercontent.com/zen-browser/desktop/dev/src/toolkit/xre/nsXREDirProvider-cpp.patch",
+      "https://raw.githubusercontent.com/mozilla-firefox/firefox/main/toolkit/xre/nsXREDirProvider.cpp",
+      "https://raw.githubusercontent.com/mozilla-firefox/firefox/main/netwerk/cache2/CacheStorageService.cpp"
+    ]
+  },
+  {
+    "id": "element-graphics",
+    "group": "Apps",
+    "label": "Element code and shaders",
+    "places": [
+      {
+        "base": "config",
+        "path": "Element/Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "Element/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "Element/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "Element/DawnWebGPUCache"
+      }
+    ],
+    "processes": [
+      "element-desktop",
+      "element",
+      "Element",
+      "electron",
+      "Electron"
+    ],
+    "default": true,
+    "cost": "Scripts and graphics will be compiled again",
+    "evidence": [
+      "https://raw.githubusercontent.com/element-hq/element-desktop/develop/package.json",
+      "https://raw.githubusercontent.com/element-hq/element-desktop/develop/src/electron-main.ts",
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/storage_partition_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/common/gpu_disk_cache_type.cc",
+      "https://www.electronjs.org/docs/latest/api/session",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_client.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/code_cache/generated_code_cache_context.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc"
+    ]
+  },
+  {
+    "id": "element-web",
+    "group": "Apps",
+    "label": "Element web cache",
+    "places": [
+      {
+        "base": "config",
+        "path": "Element/Cache"
+      }
+    ],
+    "processes": [
+      "element-desktop",
+      "element",
+      "Element",
+      "electron",
+      "Electron"
+    ],
+    "default": false,
+    "cost": "Some content may need to load online again",
+    "evidence": [
+      "https://raw.githubusercontent.com/element-hq/element-desktop/develop/package.json",
+      "https://raw.githubusercontent.com/element-hq/element-desktop/develop/src/electron-main.ts",
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/net/network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://www.electronjs.org/docs/latest/api/session"
+    ]
+  },
+  {
+    "id": "gnome-software-screenshots",
+    "group": "Apps",
+    "label": "GNOME Software screenshots",
+    "places": [
+      {
+        "base": "cache",
+        "path": "gnome-software/screenshots"
+      }
+    ],
+    "processes": [
+      "gnome-software",
+      "gnome-software-service",
+      "ubuntu-software"
+    ],
+    "default": false,
+    "cost": "Screenshots may be unavailable offline until downloaded again",
+    "evidence": [
+      "https://raw.githubusercontent.com/GNOME/gnome-software/main/lib/gs-utils.c",
+      "https://docs.gtk.org/glib/func.get_user_cache_dir.html",
+      "https://raw.githubusercontent.com/GNOME/gnome-software/main/src/gs-screenshot-image.c"
+    ]
+  },
+  {
+    "id": "obsidian-graphics",
+    "group": "Apps",
+    "label": "Obsidian code and shaders",
+    "places": [
+      {
+        "base": "config",
+        "path": "obsidian/Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "obsidian/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "obsidian/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "obsidian/DawnWebGPUCache"
+      }
+    ],
+    "processes": [
+      "obsidian",
+      "Obsidian",
+      "electron",
+      "Electron"
+    ],
+    "default": true,
+    "cost": "Scripts and graphics will be compiled again",
+    "evidence": [
+      "https://raw.githubusercontent.com/obsidianmd/obsidian-help/master/en/Files%20and%20folders/How%20Obsidian%20stores%20data.md",
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/storage_partition_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/common/gpu_disk_cache_type.cc",
+      "https://www.electronjs.org/docs/latest/api/session",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_client.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/code_cache/generated_code_cache_context.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc"
+    ]
+  },
+  {
+    "id": "obsidian-web",
+    "group": "Apps",
+    "label": "Obsidian web cache",
+    "places": [
+      {
+        "base": "config",
+        "path": "obsidian/Cache"
+      }
+    ],
+    "processes": [
+      "obsidian",
+      "Obsidian",
+      "electron",
+      "Electron"
+    ],
+    "default": false,
+    "cost": "Some content may need to load online again",
+    "evidence": [
+      "https://raw.githubusercontent.com/obsidianmd/obsidian-help/master/en/Files%20and%20folders/How%20Obsidian%20stores%20data.md",
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/net/network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://www.electronjs.org/docs/latest/api/session"
+    ]
+  },
+  {
+    "id": "signal-graphics",
+    "group": "Apps",
+    "label": "Signal code and shaders",
+    "places": [
+      {
+        "base": "config",
+        "path": "Signal/Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "Signal/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "Signal/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "Signal/DawnWebGPUCache"
+      }
+    ],
+    "processes": [
+      "signal-desktop",
+      "signal-desktop-beta",
+      "Signal",
+      "electron",
+      "Electron"
+    ],
+    "default": true,
+    "cost": "Scripts and graphics will be compiled again",
+    "evidence": [
+      "https://raw.githubusercontent.com/signalapp/Signal-Desktop/main/package.json",
+      "https://raw.githubusercontent.com/signalapp/Signal-Desktop/main/app/user_config.main.ts",
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/storage_partition_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/common/gpu_disk_cache_type.cc",
+      "https://www.electronjs.org/docs/latest/api/session",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_client.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/code_cache/generated_code_cache_context.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc"
+    ]
+  },
+  {
+    "id": "signal-web",
+    "group": "Apps",
+    "label": "Signal web cache",
+    "places": [
+      {
+        "base": "config",
+        "path": "Signal/Cache"
+      }
+    ],
+    "processes": [
+      "signal-desktop",
+      "signal-desktop-beta",
+      "Signal",
+      "electron",
+      "Electron"
+    ],
+    "default": false,
+    "cost": "Some content may need to load online again",
+    "evidence": [
+      "https://raw.githubusercontent.com/signalapp/Signal-Desktop/main/package.json",
+      "https://raw.githubusercontent.com/signalapp/Signal-Desktop/main/app/user_config.main.ts",
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/net/network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://www.electronjs.org/docs/latest/api/session"
+    ]
+  },
+  {
+    "id": "slack-graphics",
+    "group": "Apps",
+    "label": "Slack code and shaders",
+    "places": [
+      {
+        "base": "config",
+        "path": "Slack/Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "Slack/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "Slack/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "Slack/DawnWebGPUCache"
+      }
+    ],
+    "processes": [
+      "slack",
+      "Slack",
+      "electron",
+      "Electron"
+    ],
+    "default": true,
+    "cost": "Scripts and graphics will be compiled again",
+    "evidence": [
+      "https://slack.com/help/articles/360048367814-Update-the-Slack-desktop-app",
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/storage_partition_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/common/gpu_disk_cache_type.cc",
+      "https://www.electronjs.org/docs/latest/api/session",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_client.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/code_cache/generated_code_cache_context.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc"
+    ]
+  },
+  {
+    "id": "slack-web",
+    "group": "Apps",
+    "label": "Slack web cache",
+    "places": [
+      {
+        "base": "config",
+        "path": "Slack/Cache"
+      }
+    ],
+    "processes": [
+      "slack",
+      "Slack",
+      "electron",
+      "Electron"
+    ],
+    "default": false,
+    "cost": "Some content may need to load online again",
+    "evidence": [
+      "https://slack.com/help/articles/360048367814-Update-the-Slack-desktop-app",
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/net/network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://www.electronjs.org/docs/latest/api/session"
+    ]
+  },
+  {
+    "id": "thunderbird-web",
+    "group": "Apps",
+    "label": "Thunderbird web cache",
+    "places": [
+      {
+        "base": "cache",
+        "path": "thunderbird/*/cache2"
+      }
+    ],
+    "processes": [
+      "thunderbird",
+      "thunderbird-bin",
+      "thunderbird-esr"
+    ],
+    "default": false,
+    "cost": "Cached responses may be unavailable offline",
+    "evidence": [
+      "https://raw.githubusercontent.com/mozilla/releases-comm-central/master/mail/moz.configure",
+      "https://raw.githubusercontent.com/mozilla-firefox/firefox/main/toolkit/xre/nsXREDirProvider.cpp",
+      "https://raw.githubusercontent.com/mozilla-firefox/firefox/main/toolkit/profile/nsToolkitProfileService.cpp",
+      "https://raw.githubusercontent.com/mozilla-firefox/firefox/main/netwerk/cache2/CacheFileIOManager.cpp",
+      "https://raw.githubusercontent.com/mozilla-firefox/firefox/main/netwerk/cache2/CacheStorageService.cpp",
+      "https://firefox-source-docs.mozilla.org/networking/cache2/doc.html"
+    ]
+  },
+  {
+    "id": "vscode-cached-data",
+    "group": "Apps",
+    "label": "VS Code startup code",
+    "places": [
+      {
+        "base": "config",
+        "path": "Code/CachedData"
+      }
+    ],
+    "processes": [
+      "code",
+      "code-oss",
+      "electron",
+      "Electron",
+      "Code"
+    ],
+    "default": false,
+    "cost": "Editor startup may take longer while code is compiled again",
+    "evidence": [
+      "https://code.visualstudio.com/docs/setup/uninstall",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/platform/environment/node/userDataPath.ts",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/mainImpl.ts",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/platform/environment/electron-main/environmentMainService.ts",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/code/electron-main/app.ts",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/code/electron-utility/sharedProcess/contrib/codeCacheCleaner.ts"
+    ]
+  },
+  {
+    "id": "vscode-graphics",
+    "group": "Apps",
+    "label": "VS Code code and shaders",
+    "places": [
+      {
+        "base": "config",
+        "path": "Code/Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "Code/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "Code/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "Code/DawnWebGPUCache"
+      }
+    ],
+    "processes": [
+      "code",
+      "code-oss",
+      "electron",
+      "Electron",
+      "Code"
+    ],
+    "default": true,
+    "cost": "Scripts and graphics will be compiled again",
+    "evidence": [
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/platform/environment/node/userDataPath.ts",
+      "https://code.visualstudio.com/docs/setup/uninstall",
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/storage_partition_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/common/gpu_disk_cache_type.cc",
+      "https://www.electronjs.org/docs/latest/api/session",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_client.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/code_cache/generated_code_cache_context.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/code/electron-main/app.ts",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/mainImpl.ts"
+    ]
+  },
+  {
+    "id": "vscode-insiders-cached-data",
+    "group": "Apps",
+    "label": "VS Code Insiders startup code",
+    "places": [
+      {
+        "base": "config",
+        "path": "Code - Insiders/CachedData"
+      }
+    ],
+    "processes": [
+      "code-insiders",
+      "electron",
+      "Electron"
+    ],
+    "default": false,
+    "cost": "Editor startup may take longer while code is compiled again",
+    "evidence": [
+      "https://raw.githubusercontent.com/microsoft/vscode-docs/main/docs/configure/profiles.md",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/platform/environment/node/userDataPath.ts",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/mainImpl.ts",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/platform/environment/electron-main/environmentMainService.ts",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/code/electron-main/app.ts",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/code/electron-utility/sharedProcess/contrib/codeCacheCleaner.ts"
+    ]
+  },
+  {
+    "id": "vscode-insiders-graphics",
+    "group": "Apps",
+    "label": "VS Code Insiders code and shaders",
+    "places": [
+      {
+        "base": "config",
+        "path": "Code - Insiders/Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "Code - Insiders/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "Code - Insiders/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "Code - Insiders/DawnWebGPUCache"
+      }
+    ],
+    "processes": [
+      "code-insiders",
+      "code-insiders-url-handler",
+      "electron",
+      "Electron"
+    ],
+    "default": true,
+    "cost": "Scripts and graphics will be compiled again",
+    "evidence": [
+      "https://raw.githubusercontent.com/microsoft/vscode-docs/main/docs/configure/profiles.md",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/platform/environment/node/userDataPath.ts",
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/storage_partition_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/common/gpu_disk_cache_type.cc",
+      "https://www.electronjs.org/docs/latest/api/session",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_client.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/code_cache/generated_code_cache_context.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/code/electron-main/app.ts",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/mainImpl.ts"
+    ]
+  },
+  {
+    "id": "vscode-insiders-web",
+    "group": "Apps",
+    "label": "VS Code Insiders web cache",
+    "places": [
+      {
+        "base": "config",
+        "path": "Code - Insiders/Cache"
+      }
+    ],
+    "processes": [
+      "code-insiders",
+      "code-insiders-url-handler",
+      "electron",
+      "Electron"
+    ],
+    "default": false,
+    "cost": "Some content may need to load online again",
+    "evidence": [
+      "https://raw.githubusercontent.com/microsoft/vscode-docs/main/docs/configure/profiles.md",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/platform/environment/node/userDataPath.ts",
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/net/network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://www.electronjs.org/docs/latest/api/session"
+    ]
+  },
+  {
+    "id": "vscode-web",
+    "group": "Apps",
+    "label": "VS Code web cache",
+    "places": [
+      {
+        "base": "config",
+        "path": "Code/Cache"
+      }
+    ],
+    "processes": [
+      "code",
+      "code-oss",
+      "electron",
+      "Electron",
+      "Code"
+    ],
+    "default": false,
+    "cost": "Some content may need to load online again",
+    "evidence": [
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/platform/environment/node/userDataPath.ts",
+      "https://code.visualstudio.com/docs/setup/uninstall",
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/net/network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://www.electronjs.org/docs/latest/api/session"
+    ]
+  },
+  {
+    "id": "vscodium-cached-data",
+    "group": "Apps",
+    "label": "VSCodium startup code",
+    "places": [
+      {
+        "base": "config",
+        "path": "VSCodium/CachedData"
+      }
+    ],
+    "processes": [
+      "codium",
+      "VSCodium",
+      "vscodium",
+      "electron",
+      "Electron"
+    ],
+    "default": false,
+    "cost": "Editor startup may take longer while code is compiled again",
+    "evidence": [
+      "https://raw.githubusercontent.com/VSCodium/vscodium/master/docs/extensions.md",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/platform/environment/node/userDataPath.ts",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/mainImpl.ts",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/platform/environment/electron-main/environmentMainService.ts",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/code/electron-main/app.ts",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/code/electron-utility/sharedProcess/contrib/codeCacheCleaner.ts"
+    ]
+  },
+  {
+    "id": "vscodium-graphics",
+    "group": "Apps",
+    "label": "VSCodium code and shaders",
+    "places": [
+      {
+        "base": "config",
+        "path": "VSCodium/Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "VSCodium/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "VSCodium/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "VSCodium/DawnWebGPUCache"
+      }
+    ],
+    "processes": [
+      "codium",
+      "vscodium",
+      "VSCodium",
+      "electron",
+      "Electron"
+    ],
+    "default": true,
+    "cost": "Scripts and graphics will be compiled again",
+    "evidence": [
+      "https://raw.githubusercontent.com/VSCodium/vscodium/master/docs/extensions.md",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/platform/environment/node/userDataPath.ts",
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/storage_partition_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/common/gpu_disk_cache_type.cc",
+      "https://www.electronjs.org/docs/latest/api/session",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_client.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/code_cache/generated_code_cache_context.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/code/electron-main/app.ts",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/mainImpl.ts"
+    ]
+  },
+  {
+    "id": "vscodium-web",
+    "group": "Apps",
+    "label": "VSCodium web cache",
+    "places": [
+      {
+        "base": "config",
+        "path": "VSCodium/Cache"
+      }
+    ],
+    "processes": [
+      "codium",
+      "vscodium",
+      "VSCodium",
+      "electron",
+      "Electron"
+    ],
+    "default": false,
+    "cost": "Some content may need to load online again",
+    "evidence": [
+      "https://raw.githubusercontent.com/VSCodium/vscodium/master/docs/extensions.md",
+      "https://raw.githubusercontent.com/microsoft/vscode/main/src/vs/platform/environment/node/userDataPath.ts",
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/net/network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://www.electronjs.org/docs/latest/api/session"
+    ]
+  },
+  {
+    "id": "yt-dlp-player",
+    "group": "Apps",
+    "label": "yt-dlp player cache",
+    "places": [
+      {
+        "base": "cache",
+        "path": "yt-dlp/youtube-sigfuncs"
+      },
+      {
+        "base": "cache",
+        "path": "yt-dlp/youtube-nsig"
+      }
+    ],
+    "processes": [
+      "yt-dlp",
+      "yt-dlp_linux"
+    ],
+    "default": false,
+    "cost": "The next video may require fresh player information",
+    "evidence": [
+      "https://raw.githubusercontent.com/yt-dlp/yt-dlp/master/yt_dlp/cache.py",
+      "https://raw.githubusercontent.com/yt-dlp/yt-dlp/master/yt_dlp/extractor/youtube/_video.py",
+      "https://raw.githubusercontent.com/yt-dlp/yt-dlp/2024.12.23/yt_dlp/extractor/youtube.py",
+      "https://raw.githubusercontent.com/yt-dlp/yt-dlp/master/README.md"
+    ]
+  },
+  {
+    "id": "cargo-registry-cache",
+    "group": "Developer",
+    "label": "Cargo downloads",
+    "places": [
+      {
+        "base": "home",
+        "path": ".cargo/registry/cache"
+      }
+    ],
+    "processes": [
+      "cargo"
+    ],
+    "default": false,
+    "cost": "Offline builds may fail until crates can be downloaded again",
+    "evidence": [
+      "https://doc.rust-lang.org/cargo/guide/cargo-home.html"
+    ]
+  },
+  {
+    "id": "ccache",
+    "group": "Developer",
+    "label": "ccache build results",
+    "places": [
+      {
+        "base": "cache",
+        "path": "ccache"
+      }
+    ],
+    "keep": [
+      "ccache.conf",
+      "CACHEDIR.TAG"
+    ],
+    "processes": [
+      "ccache"
+    ],
+    "default": false,
+    "cost": "C and C++ builds may take longer",
+    "evidence": [
+      "https://ccache.dev/manual/latest.html"
+    ]
+  },
+  {
+    "id": "composer-files",
+    "group": "Developer",
+    "label": "Composer package archives",
+    "places": [
+      {
+        "base": "cache",
+        "path": "composer/files"
+      }
+    ],
+    "processes": [
+      "composer"
+    ],
+    "default": false,
+    "cost": "Composer may need to download package archives again",
+    "evidence": [
+      "https://raw.githubusercontent.com/composer/composer/main/src/Composer/Factory.php",
+      "https://raw.githubusercontent.com/composer/composer/main/src/Composer/Config.php",
+      "https://getcomposer.org/doc/06-config.md",
+      "https://raw.githubusercontent.com/composer/composer/main/src/Composer/Cache.php"
+    ]
+  },
+  {
+    "id": "electron-downloads",
+    "group": "Developer",
+    "label": "Electron downloads",
+    "places": [
+      {
+        "base": "cache",
+        "path": "electron"
+      }
+    ],
+    "processes": [
+      "npm",
+      "npx",
+      "yarn",
+      "pnpm",
+      "bun",
+      "electron",
+      "electron-builder",
+      "node-gyp"
+    ],
+    "default": false,
+    "cost": "Building Electron apps may require another large download",
+    "evidence": [
+      "https://www.electronjs.org/docs/latest/tutorial/installation",
+      "https://raw.githubusercontent.com/electron/get/main/src/Cache.ts",
+      "https://raw.githubusercontent.com/sindresorhus/env-paths/main/index.js",
+      "https://raw.githubusercontent.com/electron/get/main/src/index.ts"
+    ]
+  },
+  {
+    "id": "go-build",
+    "group": "Developer",
+    "label": "Go build results",
+    "places": [
+      {
+        "base": "cache",
+        "path": "go-build"
+      }
+    ],
+    "keep": [
+      "fuzz",
+      "README",
+      "trim.txt",
+      "size.txt",
+      "cache.log",
+      "cache.1.log",
+      "cache.2.log",
+      "testexpire.txt"
+    ],
+    "processes": [
+      "go",
+      "gopls",
+      "golangci-lint",
+      "dlv"
+    ],
+    "default": false,
+    "cost": "Go will rebuild packages and rerun cached tests",
+    "evidence": [
+      "https://pkg.go.dev/cmd/go",
+      "https://raw.githubusercontent.com/golang/go/master/src/cmd/go/internal/cache/default.go",
+      "https://pkg.go.dev/os#UserCacheDir",
+      "https://raw.githubusercontent.com/golang/go/master/src/cmd/go/internal/clean/clean.go"
+    ]
+  },
+  {
+    "id": "go-modules",
+    "group": "Developer",
+    "label": "Go modules",
+    "places": [
+      {
+        "base": "home",
+        "path": "go/pkg/mod"
+      }
+    ],
+    "processes": [
+      "go",
+      "gopls",
+      "golangci-lint",
+      "dlv"
+    ],
+    "default": false,
+    "cost": "All modules must be fetched again and offline builds may fail",
+    "evidence": [
+      "https://go.dev/ref/mod",
+      "https://pkg.go.dev/cmd/go",
+      "https://raw.githubusercontent.com/golang/go/master/src/cmd/go/internal/clean/clean.go"
+    ]
+  },
+  {
+    "id": "golangci-lint",
+    "group": "Developer",
+    "label": "Go lint results",
+    "places": [
+      {
+        "base": "cache",
+        "path": "golangci-lint"
+      }
+    ],
+    "processes": [
+      "go",
+      "gopls",
+      "golangci-lint",
+      "dlv"
+    ],
+    "default": false,
+    "cost": "The next lint run will repeat analysis",
+    "evidence": [
+      "https://golangci-lint.run/docs/configuration/cli/",
+      "https://raw.githubusercontent.com/golangci/golangci-lint/master/internal/go/cache/default.go",
+      "https://raw.githubusercontent.com/golangci/golangci-lint/master/pkg/commands/cache.go",
+      "https://pkg.go.dev/os#UserCacheDir"
+    ]
+  },
+  {
+    "id": "gradle-build",
+    "group": "Developer",
+    "label": "Gradle build results",
+    "places": [
+      {
+        "base": "home",
+        "path": ".gradle/caches/build-cache-1"
+      }
+    ],
+    "processes": [
+      "java",
+      "javaw",
+      "gradle",
+      "gradlew",
+      "kotlin",
+      "kotlinc",
+      "studio",
+      "idea",
+      "kotlin-daemon"
+    ],
+    "default": false,
+    "cost": "Gradle may need to rebuild project outputs",
+    "evidence": [
+      "https://docs.gradle.org/current/userguide/directory_layout.html",
+      "https://docs.gradle.org/current/userguide/build_cache.html"
+    ]
+  },
+  {
+    "id": "helm-indexes",
+    "group": "Developer",
+    "label": "Helm repository indexes",
+    "places": [
+      {
+        "base": "cache",
+        "path": "helm/repository"
+      }
+    ],
+    "processes": [
+      "helm",
+      "helmfile",
+      "helm-controller",
+      "flux",
+      "argocd"
+    ],
+    "default": false,
+    "cost": "Repository searches may fail until you run helm repo update",
+    "evidence": [
+      "https://helm.sh/docs/helm/helm/",
+      "https://helm.sh/docs/helm/helm_repo_update/",
+      "https://raw.githubusercontent.com/helm/helm/main/pkg/helmpath/lazypath.go"
+    ]
+  },
+  {
+    "id": "kubernetes-discovery",
+    "group": "Developer",
+    "label": "Kubernetes API discovery",
+    "places": [
+      {
+        "base": "home",
+        "path": ".kube/cache/discovery"
+      },
+      {
+        "base": "home",
+        "path": ".kube/cache/http"
+      }
+    ],
+    "processes": [
+      "kubectl",
+      "helm",
+      "k9s",
+      "kubectx",
+      "oc",
+      "kustomize",
+      "skaffold",
+      "argocd",
+      "flux",
+      "kubelogin"
+    ],
+    "default": false,
+    "cost": "Cluster information must be fetched again",
+    "evidence": [
+      "https://raw.githubusercontent.com/kubernetes/cli-runtime/master/pkg/genericclioptions/config_flags.go",
+      "https://raw.githubusercontent.com/kubernetes/client-go/master/discovery/cached/disk/cached_discovery.go",
+      "https://raw.githubusercontent.com/kubernetes/client-go/master/discovery/cached/disk/round_tripper.go"
+    ]
+  },
+  {
+    "id": "nim-generated",
+    "group": "Developer",
+    "label": "Nim generated files",
+    "places": [
+      {
+        "base": "cache",
+        "path": "nim/*_r"
+      },
+      {
+        "base": "cache",
+        "path": "nim/*_d"
+      }
+    ],
+    "processes": [
+      "nim",
+      "nimble",
+      "nimsuggest",
+      "nimpretty",
+      "nimcr"
+    ],
+    "default": false,
+    "cost": "Nim must regenerate build files and cached binaries",
+    "evidence": [
+      "https://raw.githubusercontent.com/nim-lang/Nim/devel/doc/nimc.md",
+      "https://raw.githubusercontent.com/nim-lang/Nim/devel/compiler/options.nim"
+    ]
+  },
+  {
+    "id": "node-gyp-headers",
+    "group": "Developer",
+    "label": "Node.js build headers",
+    "places": [
+      {
+        "base": "cache",
+        "path": "node-gyp"
+      }
+    ],
+    "processes": [
+      "npm",
+      "npx",
+      "yarn",
+      "pnpm",
+      "bun",
+      "node-gyp",
+      "cargo"
+    ],
+    "default": false,
+    "cost": "Native builds may need to download Node.js headers again",
+    "evidence": [
+      "https://raw.githubusercontent.com/nodejs/node-gyp/main/bin/node-gyp.js",
+      "https://raw.githubusercontent.com/sindresorhus/env-paths/main/index.js",
+      "https://raw.githubusercontent.com/nodejs/node-gyp/main/lib/install.js",
+      "https://raw.githubusercontent.com/nodejs/node-gyp/main/README.md"
+    ]
+  },
+  {
+    "id": "npm-downloads",
+    "group": "Developer",
+    "label": "npm downloads",
+    "places": [
+      {
+        "base": "home",
+        "path": ".npm/_cacache"
+      }
+    ],
+    "processes": [
+      "npm",
+      "npx",
+      "yarn",
+      "pnpm",
+      "bun",
+      "node-gyp"
+    ],
+    "default": false,
+    "cost": "Packages must be downloaded again and offline installs may fail",
+    "evidence": [
+      "https://docs.npmjs.com/cli/v11/commands/npm-cache/",
+      "https://raw.githubusercontent.com/npm/cli/latest/lib/commands/cache.js",
+      "https://raw.githubusercontent.com/npm/cli/latest/workspaces/config/lib/definitions/definitions.js"
+    ]
+  },
+  {
+    "id": "opam-downloads",
+    "group": "Developer",
+    "label": "opam downloads",
+    "places": [
+      {
+        "base": "home",
+        "path": ".opam/download-cache"
+      }
+    ],
+    "processes": [
+      "opam",
+      "opam-installer",
+      "dune",
+      "ocaml",
+      "ocamlopt",
+      "ocamlc"
+    ],
+    "default": false,
+    "cost": "Offline package builds may fail until files are fetched again",
+    "evidence": [
+      "https://opam.ocaml.org/doc/Manual.html",
+      "https://opam.ocaml.org/doc/man/opam-clean.html"
+    ]
+  },
+  {
+    "id": "pip-downloads",
+    "group": "Developer",
+    "label": "pip downloads and wheels",
+    "places": [
+      {
+        "base": "cache",
+        "path": "pip/http"
+      },
+      {
+        "base": "cache",
+        "path": "pip/http-v2"
+      },
+      {
+        "base": "cache",
+        "path": "pip/wheels"
+      }
+    ],
+    "processes": [
+      "pip",
+      "pip3",
+      "pipx",
+      "poetry",
+      "pdm"
+    ],
+    "default": false,
+    "cost": "Packages may need to be downloaded or built again",
+    "evidence": [
+      "https://pip.pypa.io/en/stable/topics/caching/",
+      "https://raw.githubusercontent.com/pypa/pip/main/src/pip/_internal/commands/cache.py",
+      "https://pip.pypa.io/en/stable/cli/pip_cache/"
+    ]
+  },
+  {
+    "id": "poetry-artifacts",
+    "group": "Developer",
+    "label": "Poetry package archives",
+    "places": [
+      {
+        "base": "cache",
+        "path": "pypoetry/artifacts"
+      }
+    ],
+    "processes": [
+      "poetry",
+      "pip",
+      "pip3"
+    ],
+    "default": false,
+    "cost": "Poetry may need to download or rebuild packages",
+    "evidence": [
+      "https://python-poetry.org/docs/configuration/",
+      "https://raw.githubusercontent.com/python-poetry/poetry/main/src/poetry/config/config.py",
+      "https://raw.githubusercontent.com/python-poetry/poetry/main/src/poetry/utils/cache.py"
+    ]
+  },
+  {
+    "id": "rustup-downloads",
+    "group": "Developer",
+    "label": "Rustup downloads",
+    "places": [
+      {
+        "base": "home",
+        "path": ".rustup/downloads"
+      }
+    ],
+    "processes": [
+      "rustup",
+      "rustup-init",
+      "cargo"
+    ],
+    "default": false,
+    "cost": "Interrupted toolchain downloads will restart",
+    "evidence": [
+      "https://rust-lang.github.io/rustup/environment-variables.html",
+      "https://raw.githubusercontent.com/rust-lang/rustup/main/src/config.rs",
+      "https://raw.githubusercontent.com/rust-lang/rustup/main/src/dist/download.rs"
+    ]
+  },
+  {
+    "id": "rustup-tmp",
+    "group": "Developer",
+    "label": "Rustup temporary files",
+    "places": [
+      {
+        "base": "home",
+        "path": ".rustup/tmp"
+      }
+    ],
+    "processes": [
+      "rustup",
+      "rustup-init",
+      "cargo"
+    ],
+    "default": false,
+    "cost": "Leftover installation files will be lost",
+    "evidence": [
+      "https://rust-lang.github.io/rustup/environment-variables.html",
+      "https://raw.githubusercontent.com/rust-lang/rustup/main/src/config.rs",
+      "https://raw.githubusercontent.com/rust-lang/rustup/main/src/dist/download.rs",
+      "https://raw.githubusercontent.com/rust-lang/rustup/main/src/dist/temp.rs"
+    ]
+  },
+  {
+    "id": "sccache",
+    "group": "Developer",
+    "label": "sccache build results",
+    "places": [
+      {
+        "base": "cache",
+        "path": "sccache"
+      }
+    ],
+    "keep": [
+      "CACHEDIR.TAG"
+    ],
+    "processes": [
+      "sccache",
+      "sccache-dist"
+    ],
+    "default": false,
+    "cost": "Builds may take longer until results are cached again",
+    "evidence": [
+      "https://raw.githubusercontent.com/mozilla/sccache/main/docs/Local.md",
+      "https://raw.githubusercontent.com/mozilla/sccache/main/src/config.rs",
+      "https://docs.rs/directories/latest/directories/struct.ProjectDirs.html",
+      "https://raw.githubusercontent.com/mozilla/sccache/main/src/cache/disk.rs",
+      "https://raw.githubusercontent.com/mozilla/sccache/main/src/lru_disk_cache/mod.rs"
+    ]
+  },
+  {
+    "id": "trivy-database",
+    "group": "Developer",
+    "label": "Trivy vulnerability database",
+    "places": [
+      {
+        "base": "cache",
+        "path": "trivy/db"
+      }
+    ],
+    "processes": [
+      "trivy",
+      "trivy-server"
+    ],
+    "default": false,
+    "cost": "Offline scans may fail until the database downloads again",
+    "evidence": [
+      "https://raw.githubusercontent.com/aquasecurity/trivy/main/pkg/cache/dir.go",
+      "https://pkg.go.dev/os#UserCacheDir",
+      "https://raw.githubusercontent.com/aquasecurity/trivy/main/pkg/flag/global_flags.go",
+      "https://raw.githubusercontent.com/aquasecurity/trivy/main/pkg/db/db.go",
+      "https://trivy.dev/latest/docs/references/configuration/cli/trivy_clean/"
+    ]
+  },
+  {
+    "id": "trivy-scan",
+    "group": "Developer",
+    "label": "Trivy scan results",
+    "places": [
+      {
+        "base": "cache",
+        "path": "trivy/fanal"
+      }
+    ],
+    "processes": [
+      "trivy",
+      "trivy-server"
+    ],
+    "default": false,
+    "cost": "Trivy will repeat image analysis",
+    "evidence": [
+      "https://raw.githubusercontent.com/aquasecurity/trivy/main/pkg/cache/dir.go",
+      "https://pkg.go.dev/os#UserCacheDir",
+      "https://raw.githubusercontent.com/aquasecurity/trivy/main/pkg/flag/global_flags.go",
+      "https://raw.githubusercontent.com/aquasecurity/trivy/main/pkg/cache/cache.go",
+      "https://raw.githubusercontent.com/aquasecurity/trivy/main/pkg/cache/fs.go",
+      "https://trivy.dev/latest/docs/references/configuration/cli/trivy_clean/"
+    ]
+  },
+  {
+    "id": "uv",
+    "group": "Developer",
+    "label": "uv unused packages and cached environments",
+    "places": [
+      {
+        "base": "cache",
+        "path": "uv"
+      }
+    ],
+    "processes": [
+      "uv",
+      "uvx"
+    ],
+    "default": false,
+    "cost": "Cached environments will be recreated and packages may download again",
+    "command": [
+      "uv",
+      "cache",
+      "prune"
+    ],
+    "evidence": [
+      "https://docs.astral.sh/uv/concepts/cache/"
+    ]
+  },
+  {
+    "id": "vcpkg-archives",
+    "group": "Developer",
+    "label": "vcpkg binary packages",
+    "places": [
+      {
+        "base": "cache",
+        "path": "vcpkg/archives"
+      }
+    ],
+    "processes": [
+      "vcpkg"
+    ],
+    "default": false,
+    "cost": "C++ dependencies may need to be rebuilt from source",
+    "evidence": [
+      "https://learn.microsoft.com/en-us/vcpkg/users/binarycaching",
+      "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/src/vcpkg/binarycaching.cpp",
+      "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/src/vcpkg/base/system.cpp"
+    ]
+  },
+  {
+    "id": "flatpak-linker",
+    "group": "System caches",
+    "label": "Flatpak linker cache",
+    "places": [
+      {
+        "base": "cache",
+        "path": "flatpak/ld.so"
+      }
+    ],
+    "processes": [
+      "flatpak",
+      "ldconfig",
+      "gnome-software",
+      "plasma-discover"
+    ],
+    "default": true,
+    "cost": "Flatpak may take longer to start an app once",
+    "evidence": [
+      "https://raw.githubusercontent.com/flatpak/flatpak/main/common/flatpak-run.c",
+      "https://docs.gtk.org/glib/func.get_user_cache_dir.html"
+    ]
+  },
+  {
+    "id": "fontconfig",
+    "group": "System caches",
+    "label": "Fontconfig indexes",
+    "places": [
+      {
+        "base": "cache",
+        "path": "fontconfig"
+      }
+    ],
+    "keep": [
+      "CACHEDIR.TAG"
+    ],
+    "processes": [
+      "fc-cache",
+      "fc-scan",
+      "fc-list",
+      "fc-match",
+      "fc-query",
+      "fc-pattern"
+    ],
+    "default": true,
+    "cost": "Font discovery may take longer on the next launch",
+    "evidence": [
+      "https://fontconfig.pages.freedesktop.org/fontconfig/fontconfig-user.html",
+      "https://manpages.ubuntu.com/manpages/noble/en/man1/fc-cache.1.html",
+      "https://raw.githubusercontent.com/fontconfig/fontconfig/main/src/fccache.c"
+    ]
+  },
+  {
+    "id": "mesa-shaders",
+    "group": "System caches",
+    "label": "Mesa shaders",
+    "places": [
+      {
+        "base": "cache",
+        "path": "mesa_shader_cache"
+      },
+      {
+        "base": "cache",
+        "path": "mesa_shader_cache_db"
+      }
+    ],
+    "processes": [
+      "wine",
+      "wine64",
+      "wineserver",
+      "wine-preloader",
+      "wine64-preloader",
+      "steam",
+      "steamwebhelper",
+      "lutris",
+      "heroic",
+      "gamescope",
+      "pressure-vessel",
+      "fossilize_replay",
+      "blender",
+      "glxgears",
+      "mpv",
+      "vlc",
+      "chrome",
+      "chromium",
+      "brave",
+      "firefox",
+      "electron"
+    ],
+    "default": false,
+    "cost": "Games and apps may stutter while shaders recompile",
+    "evidence": [
+      "https://docs.mesa3d.org/envvars.html"
+    ]
+  },
+  {
+    "id": "nvidia-shaders",
+    "group": "System caches",
+    "label": "NVIDIA OpenGL shaders",
+    "places": [
+      {
+        "base": "cache",
+        "path": "nvidia/GLCache"
+      },
+      {
+        "base": "cache",
+        "path": ".nv/GLCache"
+      },
+      {
+        "base": "home",
+        "path": ".nv/GLCache"
+      }
+    ],
+    "processes": [
+      "wine",
+      "wine64",
+      "wineserver",
+      "wine-preloader",
+      "wine64-preloader",
+      "steam",
+      "steamwebhelper",
+      "lutris",
+      "heroic",
+      "gamescope",
+      "pressure-vessel",
+      "fossilize_replay",
+      "blender",
+      "glxgears",
+      "mpv",
+      "vlc",
+      "chrome",
+      "chromium",
+      "brave",
+      "firefox",
+      "electron",
+      "nvidia-settings"
+    ],
+    "default": false,
+    "cost": "Games and apps may stutter while shaders recompile",
+    "evidence": [
+      "https://download.nvidia.com/XFree86/Linux-x86_64/570.124.04/README/openglenvvariables.html"
+    ]
+  },
+  {
+    "id": "thumbnails",
+    "group": "System caches",
+    "label": "File thumbnails",
+    "places": [
+      {
+        "base": "cache",
+        "path": "thumbnails/normal"
+      },
+      {
+        "base": "cache",
+        "path": "thumbnails/large"
+      },
+      {
+        "base": "cache",
+        "path": "thumbnails/x-large"
+      },
+      {
+        "base": "cache",
+        "path": "thumbnails/xx-large"
+      }
+    ],
+    "processes": [
+      "gnome-desktop-thumbnailer",
+      "gnome-thumbnail-factory",
+      "gdk-pixbuf-thumbnailer",
+      "totem-video-thumbnailer",
+      "tumblerd",
+      "ffmpegthumbnailer"
+    ],
+    "default": false,
+    "cost": "Previews must be rebuilt and may disappear for missing originals",
+    "evidence": [
+      "https://specifications.freedesktop.org/thumbnail-spec/latest/thumbsave.html",
+      "https://specifications.freedesktop.org/thumbnail-spec/latest/creation.html"
+    ]
+  },
+  {
+    "id": "heroic-graphics",
+    "group": "Games",
+    "label": "Heroic code and shaders",
+    "places": [
+      {
+        "base": "config",
+        "path": "heroic/Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "heroic/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "heroic/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "heroic/DawnWebGPUCache"
+      }
+    ],
+    "processes": [
+      "heroic",
+      "Heroic",
+      "heroic-games-launcher",
+      "electron",
+      "Electron"
+    ],
+    "default": false,
+    "cost": "Scripts and graphics will be compiled again",
+    "evidence": [
+      "https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/wiki/Troubleshooting",
+      "https://raw.githubusercontent.com/Heroic-Games-Launcher/HeroicGamesLauncher/main/package.json",
+      "https://raw.githubusercontent.com/Heroic-Games-Launcher/HeroicGamesLauncher/main/src/backend/constants/paths.ts",
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/storage_partition_impl.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/gpu/ipc/common/gpu_disk_cache_type.cc",
+      "https://www.electronjs.org/docs/latest/api/session",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_client.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/code_cache/generated_code_cache_context.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/content/browser/browsing_data/browsing_data_remover_impl.cc"
+    ]
+  },
+  {
+    "id": "heroic-web",
+    "group": "Games",
+    "label": "Heroic web cache",
+    "places": [
+      {
+        "base": "config",
+        "path": "heroic/Cache"
+      }
+    ],
+    "processes": [
+      "heroic",
+      "Heroic",
+      "heroic-games-launcher",
+      "electron",
+      "Electron"
+    ],
+    "default": false,
+    "cost": "Some content may need to load online again",
+    "evidence": [
+      "https://github.com/Heroic-Games-Launcher/HeroicGamesLauncher/wiki/Troubleshooting",
+      "https://raw.githubusercontent.com/Heroic-Games-Launcher/HeroicGamesLauncher/main/package.json",
+      "https://raw.githubusercontent.com/Heroic-Games-Launcher/HeroicGamesLauncher/main/src/backend/constants/paths.ts",
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/net/network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://www.electronjs.org/docs/latest/api/session"
+    ]
+  },
+  {
+    "id": "lutris-shaders",
+    "group": "Games",
+    "label": "Lutris shaders",
+    "places": [
+      {
+        "base": "cache",
+        "path": "lutris/shaders"
+      }
+    ],
+    "processes": [
+      "wine",
+      "wine64",
+      "wineserver",
+      "wine-preloader",
+      "wine64-preloader",
+      "steam",
+      "steamwebhelper",
+      "lutris",
+      "heroic",
+      "gamescope",
+      "pressure-vessel",
+      "fossilize_replay"
+    ],
+    "default": false,
+    "cost": "Games may stutter while shaders recompile",
+    "evidence": [
+      "https://raw.githubusercontent.com/lutris/lutris/master/lutris/settings.py",
+      "https://raw.githubusercontent.com/lutris/lutris/master/lutris/runners/runner.py",
+      "https://raw.githubusercontent.com/lutris/lutris/master/lutris/runners/wine.py",
+      "https://docs.gtk.org/glib/func.get_user_cache_dir.html",
+      "https://download.nvidia.com/XFree86/Linux-x86_64/570.124.04/README/openglenvvariables.html"
+    ]
+  },
+  {
+    "id": "t3code-cache",
+    "group": "Apps",
+    "label": "T3 Code web and code caches",
+    "places": [
+      {
+        "base": "config",
+        "path": "t3code-v2/Cache"
+      },
+      {
+        "base": "config",
+        "path": "t3code-v2/Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "t3code-v2/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code-v2/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code-v2/DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code/Cache"
+      },
+      {
+        "base": "config",
+        "path": "t3code/Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "t3code/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code/DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code-v2/Partitions/t3code-preview-*/Cache"
+      },
+      {
+        "base": "config",
+        "path": "t3code-v2/Partitions/t3code-preview-*/Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "t3code-v2/Partitions/t3code-preview-*/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code-v2/Partitions/t3code-preview-*/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code-v2/Partitions/t3code-preview-*/DawnWebGPUCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code/Partitions/t3code-preview-*/Cache"
+      },
+      {
+        "base": "config",
+        "path": "t3code/Partitions/t3code-preview-*/Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "t3code/Partitions/t3code-preview-*/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code/Partitions/t3code-preview-*/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "t3code/Partitions/t3code-preview-*/DawnWebGPUCache"
+      }
+    ],
+    "processes": [
+      "T3 Code",
+      "t3code",
+      "t3-code",
+      "t3code-v2",
+      "T3Code",
+      "t3",
+      "electron",
+      "Electron"
+    ],
+    "default": false,
+    "cost": "Pages may reload and scripts may recompile",
+    "selection": "chromium",
+    "evidence": [
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/net/network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://www.electronjs.org/docs/latest/api/session",
+      "https://github.com/pingdotgg/t3code/blob/main/apps/desktop/src/app/DesktopUserData.ts"
+    ]
+  },
+  {
+    "id": "claude-desktop-cache",
+    "group": "Apps",
+    "label": "Claude Desktop web and code caches",
+    "places": [
+      {
+        "base": "config",
+        "path": "Claude/Cache"
+      },
+      {
+        "base": "config",
+        "path": "Claude/Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "Claude/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "Claude/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "Claude/DawnWebGPUCache"
+      }
+    ],
+    "processes": [
+      "Claude",
+      "claude-desktop",
+      "claude",
+      "electron",
+      "Electron"
+    ],
+    "default": false,
+    "cost": "Pages may reload and scripts may recompile",
+    "selection": "chromium",
+    "evidence": [
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/net/network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://www.electronjs.org/docs/latest/api/session"
+    ]
+  },
+  {
+    "id": "opencode-desktop-cache",
+    "group": "Apps",
+    "label": "OpenCode Desktop web and code caches",
+    "places": [
+      {
+        "base": "config",
+        "path": "ai.opencode.desktop/Cache"
+      },
+      {
+        "base": "config",
+        "path": "ai.opencode.desktop/Code Cache"
+      },
+      {
+        "base": "config",
+        "path": "ai.opencode.desktop/GPUCache"
+      },
+      {
+        "base": "config",
+        "path": "ai.opencode.desktop/DawnGraphiteCache"
+      },
+      {
+        "base": "config",
+        "path": "ai.opencode.desktop/DawnWebGPUCache"
+      }
+    ],
+    "processes": [
+      "OpenCode",
+      "opencode",
+      "opencode-desktop",
+      "ai.opencode.desktop",
+      "electron",
+      "Electron"
+    ],
+    "default": false,
+    "cost": "Pages may reload and scripts may recompile",
+    "selection": "chromium",
+    "evidence": [
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/net/network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://www.electronjs.org/docs/latest/api/session"
+    ]
+  },
+  {
+    "id": "codex-desktop-cache",
+    "group": "Apps",
+    "label": "Codex Desktop web and code caches",
+    "places": [
+      {
+        "base": "cache",
+        "path": "Codex/Default/Cache"
+      },
+      {
+        "base": "cache",
+        "path": "Codex/Default/Code Cache"
+      },
+      {
+        "base": "cache",
+        "path": "Codex/Default/GPUCache"
+      },
+      {
+        "base": "cache",
+        "path": "Codex/Default/DawnGraphiteCache"
+      },
+      {
+        "base": "cache",
+        "path": "Codex/Default/DawnWebGPUCache"
+      },
+      {
+        "base": "cache",
+        "path": "Codex/Default/Partitions/codex-browser-app/Cache"
+      },
+      {
+        "base": "cache",
+        "path": "Codex/Default/Partitions/codex-browser-app/Code Cache"
+      },
+      {
+        "base": "cache",
+        "path": "Codex/Default/Partitions/codex-browser-app/GPUCache"
+      },
+      {
+        "base": "cache",
+        "path": "Codex/Default/Partitions/codex-browser-app/DawnGraphiteCache"
+      },
+      {
+        "base": "cache",
+        "path": "Codex/Default/Partitions/codex-browser-app/DawnWebGPUCache"
+      }
+    ],
+    "processes": [
+      "Codex",
+      "codex",
+      "codex-desktop",
+      "electron",
+      "Electron"
+    ],
+    "default": false,
+    "cost": "Pages may reload and scripts may recompile",
+    "selection": "chromium",
+    "evidence": [
+      "https://www.electronjs.org/docs/latest/api/app",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/electron_browser_context.cc",
+      "https://raw.githubusercontent.com/electron/electron/main/shell/browser/net/network_context_service.cc",
+      "https://raw.githubusercontent.com/chromium/chromium/main/chrome/common/chrome_constants.h",
+      "https://www.electronjs.org/docs/latest/api/session"
+    ]
+  },
+  {
+    "id": "npx-executions",
+    "group": "Developer",
+    "label": "npx execution cache",
+    "places": [
+      {
+        "base": "home",
+        "path": ".npm/_npx"
+      }
+    ],
+    "processes": [
+      "npm",
+      "npx",
+      "npm exec",
+      "npm-cli.js",
+      "npx-cli.js"
+    ],
+    "default": false,
+    "cost": "Cached commands will need to download again",
+    "selection": "npx",
+    "evidence": [
+      "https://docs.npmjs.com/cli/v11/commands/npm-cache/",
+      "https://raw.githubusercontent.com/npm/cli/latest/workspaces/libnpmexec/lib/index.js"
+    ]
+  },
+  {
+    "id": "hf-incomplete",
+    "group": "Developer",
+    "label": "Interrupted Hugging Face downloads",
+    "places": [
+      {
+        "base": "cache",
+        "path": "huggingface/hub/models--*/blobs"
+      },
+      {
+        "base": "cache",
+        "path": "huggingface/hub/datasets--*/blobs"
+      },
+      {
+        "base": "cache",
+        "path": "huggingface/hub/spaces--*/blobs"
+      }
+    ],
+    "processes": [
+      "hf",
+      "huggingface-cli",
+      "huggingface_hub",
+      "hf-xet"
+    ],
+    "default": false,
+    "cost": "Partial downloads idle for 7 days will have to restart",
+    "selection": "incomplete",
+    "evidence": [
+      "https://huggingface.co/docs/huggingface_hub/en/guides/manage-cache",
+      "https://raw.githubusercontent.com/huggingface/huggingface_hub/main/src/huggingface_hub/file_download.py"
+    ]
+  },
+  {
+    "id": "pnpm-store",
+    "group": "Developer",
+    "label": "Unreferenced pnpm packages",
+    "places": [
+      {
+        "base": "data",
+        "path": "pnpm/store"
+      }
+    ],
+    "processes": [
+      "pnpm",
+      "pnpm.cjs",
+      "pnpm.js"
+    ],
+    "default": false,
+    "cost": "Unused packages may need to download again",
+    "command": [
+      "pnpm",
+      "store",
+      "prune"
+    ],
+    "evidence": [
+      "https://pnpm.io/cli/store",
+      "https://pnpm.io/settings#storedir"
+    ]
+  }
+]
