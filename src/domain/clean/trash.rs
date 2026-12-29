@@ -17,6 +17,12 @@ pub struct TrashSet {
     entries: Vec<(Snapshot, Option<Snapshot>)>,
 }
 
+impl TrashSet {
+    pub(super) fn count(&self) -> usize {
+        self.entries.len()
+    }
+}
+
 fn roots(path: &Path, bases: &Bases) -> Result<[OpenFolder; 3]> {
     anyhow::ensure!(
         bases

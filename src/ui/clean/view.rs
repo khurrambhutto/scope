@@ -17,6 +17,15 @@ use crate::ui::app_view::ScopeApp;
 use crate::ui::operation_footer::OperationStatus;
 use crate::ui::operation_gate::OperationGate;
 
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Section {
+    #[default]
+    Closed,
+    Group(Group),
+
+    Reports,
+}
+
 #[derive(Default)]
 pub(in crate::ui) struct CleanState {
     pub(super) items: Vec<CleanItem>,
@@ -24,6 +33,8 @@ pub(in crate::ui) struct CleanState {
     pub(super) warnings: Vec<String>,
     pub(super) reports: Vec<Report>,
     pub(super) scanning: bool,
+    pub(super) section: Section,
+    pub(super) detail: Option<String>,
     pub(super) reviewing: bool,
     pub(super) error: Option<String>,
     pub(in crate::ui) confirm: Option<CleanPlan>,
@@ -53,7 +64,10 @@ impl CleanState {
         self.reports.clear();
         self.show_warnings = false;
         self.warnings.clear();
-        self.chosen.clear();
+        // Preserve opt-outs, never carry an opt-in to a fresh scan.
+        self.chosen.retain(|_, selected| !*selected);
+        self.section = Section::Closed;
+        self.detail = None;
         self.started = true;
         self.scanning = true;
         self.reviewing = false;
@@ -307,7 +321,6 @@ impl ScopeApp {
         };
         self.operation_status = Some(OperationStatus::Cleaned { result });
         self.gate_generation = OperationGate::finish_apply(cx);
-        self.clean.chosen.clear();
         self.restart_clean_scan(cx);
     }
 }
@@ -329,6 +342,30 @@ fn app_name(pkg: &InstalledPackage) -> Option<(String, String)> {
 mod tests {
     use super::*;
     use crate::domain::clean::Size;
+
+    #[test]
+    fn deselecting_a_default_item_survives_section_changes() {
+        let mut state = CleanState::default();
+        let mut item = CleanItem::test_cache("trash", Size::Bytes(40));
+        item.default_selected = true;
+        item.group = Group::System;
+        state.items.push(item);
+        assert_eq!(state.selected().count(), 1);
+        state.section = Section::Group(Group::System);
+        state.select_group(Group::System, false);
+        state.section = Section::Closed;
+        assert_eq!(state.selected().count(), 0);
+    }
+
+    #[test]
+    fn rescan_keeps_trash_opt_out_and_drops_opt_ins() {
+        let mut state = CleanState::default();
+        state.chosen.insert("trash".into(), false);
+        state.chosen.insert("apt-downloads".into(), true);
+        state.begin_scan();
+        assert_eq!(state.chosen.get("trash"), Some(&false));
+        assert!(!state.chosen.contains_key("apt-downloads"));
+    }
 
     #[test]
     fn running_tools_change_availability_only() {

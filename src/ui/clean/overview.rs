@@ -3,13 +3,13 @@ use std::f32::consts::{FRAC_PI_2, TAU};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
     button::{Button, ButtonVariants},
-    Disableable as _,
+    Disableable as _, Icon,
 };
 use gpui_kit::prelude::*;
 use gpui_kit::{canvas, div, point, px, AnyElement, FontWeight, Hsla, PathBuilder, WeakEntity};
 
 use super::render::size_text;
-use super::view::{Category, CleanState};
+use super::view::{Category, CleanState, Section};
 use crate::domain::clean::{total, Group};
 use crate::theme;
 use crate::ui::app_view::{act, ScopeApp};
@@ -45,64 +45,100 @@ pub(super) fn summary(state: &CleanState, entity: &WeakEntity<ScopeApp>, busy: b
     } else {
         "Detected"
     };
-    let mut panel = div().w(px(270.)).flex().flex_col().gap(px(16.)).child(
-        div()
-            .text_size(px(22.))
-            .font_weight(FontWeight::SEMIBOLD)
-            .child(title),
-    );
+    let mut panel = div()
+        .flex_1()
+        .min_w(px(300.))
+        .max_w(px(460.))
+        .flex()
+        .flex_col()
+        .gap(px(12.))
+        .child(
+            div()
+                .text_size(px(25.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(title),
+        );
     if let Some(message) = &state.error {
         panel = panel.child(banner(message, BannerKind::Error));
         categories.clear();
     } else if count > 0 {
-        panel = panel.child(
+        panel = panel.children(categories.iter().map(|category| {
+            let group = category.group;
+            let items = state
+                .items
+                .iter()
+                .filter(|item| item.group == group)
+                .count();
+            let noun = if items == 1 { "item" } else { "items" };
             div()
+                .id(("overview-category", group as usize))
                 .flex()
-                .flex_col()
-                .gap(px(12.))
-                .children(categories.iter().map(|category| {
+                .items_center()
+                .gap(px(14.))
+                .py(px(8.))
+                .px(px(8.))
+                .rounded(px(10.))
+                .when(!state.scanning, |row| {
+                    row.cursor_pointer()
+                        .hover(|d| d.bg(theme::hover_surface()))
+                        .on_click(act(entity, move |app, cx| {
+                            app.clean.section = Section::Group(group);
+                            app.clean.detail = None;
+                            app.clean.reviewing = true;
+                            cx.notify();
+                        }))
+                })
+                .child(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(10.))
-                        .text_size(px(14.))
-                        .child(div().size(px(10.)).rounded_full().bg(category.color()))
+                        .justify_center()
+                        .size(px(40.))
+                        .rounded(px(11.))
+                        .bg(theme::detail_surface())
+                        .text_color(category.color())
+                        .child(Icon::new(category.icon()).size(px(21.))),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(0.))
                         .child(
                             div()
-                                .flex_1()
-                                .text_color(theme::text_dim())
-                                .child(category.group.label()),
-                        )
-                        .child(
-                            div()
+                                .text_size(px(16.))
                                 .font_weight(FontWeight::MEDIUM)
-                                .child(size_text(category.bytes, category.partial)),
+                                .child(group.label()),
                         )
-                })),
-        );
-    }
-    if !state.scanning && state.error.is_none() && count > 0 {
-        let (available, incomplete) = total(state.available());
-        let amount = if state.available().next().is_none() {
-            "None".to_string()
-        } else {
-            size_text(available, incomplete)
-        };
-        panel = panel.child(
-            div()
-                .border_t_1()
-                .border_color(theme::border())
-                .pt(px(12.))
-                .flex()
-                .justify_between()
-                .text_size(px(14.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child("Available to clean")
-                .child(amount),
-        );
+                        .child(
+                            div()
+                                .text_size(px(13.))
+                                .text_color(theme::text_faint())
+                                .child(format!("{items} {noun}")),
+                        ),
+                )
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_size(px(15.))
+                        .child(size_text(category.bytes, category.partial)),
+                )
+                .when(!state.scanning, |row| {
+                    row.child(
+                        Icon::new(IconName::ChevronRight)
+                            .size(px(15.))
+                            .text_color(theme::text_faint()),
+                    )
+                })
+        }));
     }
     let rescan = act(entity, |this, cx| this.restart_clean_scan(cx));
-    let actions = div().mt(px(8.)).flex().items_center().gap(px(10.));
+    let actions = div()
+        .border_t_1()
+        .border_color(theme::border())
+        .pt(px(18.))
+        .flex()
+        .items_center()
+        .gap(px(14.));
     let actions = if state.scanning {
         actions.child(
             Button::new("clean-scanning")
@@ -118,12 +154,27 @@ pub(super) fn summary(state: &CleanState, entity: &WeakEntity<ScopeApp>, busy: b
                     "Review results",
                     ButtonStyle::Update,
                     act(entity, |this, cx| {
+                        if this.clean.items.is_empty() {
+                            if !this.clean.reports.is_empty() {
+                                this.clean.section = Section::Reports;
+                            }
+                            this.clean.show_warnings = !this.clean.warnings.is_empty();
+                        }
+                        if this.clean.section == Section::Closed
+                            && this
+                                .clean
+                                .items
+                                .iter()
+                                .any(|item| item.trash_count().is_some())
+                        {
+                            this.clean.section = Section::Group(Group::System);
+                        }
                         this.clean.reviewing = true;
                         cx.notify();
                     }),
                 )
-                .h(px(38.))
-                .px(px(20.))
+                .h(px(42.))
+                .px(px(26.))
                 .font_weight(FontWeight::SEMIBOLD),
             )
             .child(
@@ -152,7 +203,7 @@ pub(super) fn summary(state: &CleanState, entity: &WeakEntity<ScopeApp>, busy: b
                 .flex_wrap()
                 .items_center()
                 .justify_center()
-                .gap(px(48.))
+                .gap(px(64.))
                 .px(px(20.))
                 .py(px(24.))
                 .when(!categories.is_empty(), |el| {
@@ -177,12 +228,12 @@ fn chart(categories: Vec<Category>, bytes: u64, partial: bool, count: usize) -> 
                     0.
                 };
                 let steps = (sweep * 36.).ceil() as usize;
-                let mut path = PathBuilder::stroke(px(17.));
+                let mut path = PathBuilder::stroke(px(21.));
                 for step in 0..=steps {
                     let angle = start + gap / 2. + (sweep - gap) * step as f32 / steps as f32;
                     let p = point(
-                        center.x + px(115. * angle.cos()),
-                        center.y + px(115. * angle.sin()),
+                        center.x + px(151. * angle.cos()),
+                        center.y + px(151. * angle.sin()),
                     );
                     if step == 0 {
                         path.move_to(p)
@@ -208,7 +259,7 @@ fn chart(categories: Vec<Category>, bytes: u64, partial: bool, count: usize) -> 
         },
     );
     div()
-        .size(px(252.))
+        .size(px(328.))
         .flex_none()
         .relative()
         .flex()
@@ -218,7 +269,7 @@ fn chart(categories: Vec<Category>, bytes: u64, partial: bool, count: usize) -> 
         .child(ring.absolute().size_full())
         .child(
             div()
-                .text_size(px(31.))
+                .text_size(px(42.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .child(size_text(bytes, partial)),
         )

@@ -151,6 +151,13 @@ impl CleanItem {
         }
     }
 
+    pub fn trash_count(&self) -> Option<usize> {
+        match &self.action {
+            Action::Trash(set) => Some(set.count()),
+            _ => None,
+        }
+    }
+
     pub fn location_label(&self) -> Option<String> {
         if let Action::Folders(folders) = &self.action {
             if folders.len() > 1 {
@@ -462,7 +469,7 @@ fn inspect(
                 Native::AptDownloads(_) => (
                     "apt-downloads",
                     "APT downloads",
-                    "Clears all downloaded and partial APT archives",
+                    "Removes cached installers and partial downloads. Installed apps stay. Reinstalling may need another download.",
                     Size::UpTo(native::apt_bytes()),
                 ),
                 Native::FlatpakRuntimes(_) => (
@@ -511,7 +518,7 @@ fn system_item(id: &str, label: &str, cost: &str, size: Size, action: Action) ->
         group: Group::System,
         label: label.into(),
         size,
-        default_selected: false,
+        default_selected: matches!(&action, Action::Trash(_)),
         cost: Some(cost.into()),
         blocked: None,
         action,
@@ -773,6 +780,28 @@ mod tests {
             action: Action::Folders(folders),
             users: Users::Programs(programs.iter().map(|name| name.to_string()).collect()),
         }
+    }
+
+    #[test]
+    fn trash_starts_selected_and_counts_only_reviewed_entries() {
+        let home = tempfile::tempdir().unwrap();
+        let bases = Bases::under(home.path());
+        let trash = bases.data.join("Trash");
+        std::fs::create_dir_all(trash.join("files")).unwrap();
+        std::fs::create_dir_all(trash.join("info")).unwrap();
+        std::fs::write(trash.join("files/one"), vec![1; 2 * 1024 * 1024]).unwrap();
+        let item = inspect(
+            &Candidate::Trash,
+            &bases,
+            &Ok(Running::default()),
+            &AtomicBool::new(false),
+            &|_| {},
+        )
+        .unwrap();
+        std::fs::write(trash.join("files/later"), b"later").unwrap();
+        assert!(item.default_selected);
+        assert_eq!(item.trash_count(), Some(1));
+        assert!(item.cost.is_some());
     }
 
     fn cache(bases: &Bases, name: &str) -> PathBuf {
